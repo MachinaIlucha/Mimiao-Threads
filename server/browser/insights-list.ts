@@ -43,14 +43,17 @@ export async function readInsightsList(maxRows = 120): Promise<ListedInsight[]> 
       const seen = await rows.count();
       if (seen >= maxRows) break;
       stagnant = seen === previous ? stagnant + 1 : 0;
-      if (stagnant >= 2) break;
+      // Each scroll loads about ten more rows; the server browser needs more time than a desktop one.
+      if (stagnant >= 3) break;
       previous = seen;
       await page.evaluate(() => {
-        let el: HTMLElement | null = document.querySelector<HTMLElement>('a[href*="/insights/post/"]')?.parentElement ?? null;
+        const listed = document.querySelectorAll<HTMLElement>('a[href*="/insights/post/"]');
+        listed[listed.length - 1]?.scrollIntoView({ block: 'end' });
+        let el: HTMLElement | null = listed[0]?.parentElement ?? null;
         while (el && el.scrollHeight <= el.clientHeight + 4) el = el.parentElement;
         (el ?? document.scrollingElement)?.scrollBy(0, 4000);
       });
-      await pause(1200);
+      await pause(2500);
     }
     return (await page.evaluate(readInsightRows)).slice(0, maxRows);
   });

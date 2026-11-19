@@ -44,7 +44,8 @@ export async function collectMetrics() {
 const shortcodeOf=(permalink:string)=>permalink.split('/post/')[1]?.split(/[/?]/)[0]??'';
 export async function collectBrowserMetrics() {
  let listed:ListedInsight[];
- try{listed=await readInsightsList();}
+ // A deep scan once an hour keeps older posts measured; other runs read only the newest rows.
+ try{listed=await readInsightsList(new Date().getMinutes()<15?120:20);}
  catch(error){await event('metrics','warning','Список статистики Threads недоступен. Нулевые значения не подставлены.',{reason:safeMessage(error)});await heartbeat('metrics');return;}
  const posts=await rows<{id:string;permalink:string;published_at:string}>(sql`SELECT id,permalink,published_at FROM posts WHERE status='published' AND permalink IS NOT NULL AND root_id IS NULL AND published_at>now()-interval '60 days'`);
  const byCode=new Map(posts.map(p=>[shortcodeOf(p.permalink),p]));
