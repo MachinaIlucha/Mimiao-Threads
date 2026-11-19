@@ -14,6 +14,7 @@ import {
   Play,
   Menu,
   Radio,
+  Image as ImageIcon,
 } from "lucide-react";
 import { api, setCsrf, useData, useAction, time } from "./api";
 import { Busy, ErrorMessage } from "./components";
@@ -31,6 +32,9 @@ const Discussions = lazy(() =>
   import("./pages/Discussions").then((module) => ({
     default: module.Discussions,
   })),
+);
+const Instagram = lazy(() =>
+  import("./pages/Instagram").then((module) => ({ default: module.Instagram })),
 );
 const SettingsPage = lazy(() =>
   import("./pages/Settings").then((module) => ({
@@ -50,6 +54,7 @@ const navigation = [
   ["ideas", "Банк идей", Lightbulb],
   ["growth", "Школы и гипотезы", TrendingUp],
   ["analytics", "Результаты", TrendingUp],
+  ["instagram", "Instagram", ImageIcon],
   ["discussions", "Обсуждения", MessageCircle],
   ["voice", "Голос и знания", SlidersHorizontal],
   ["connections", "Подключения", Plug],
@@ -332,6 +337,7 @@ function Studio() {
                 )}{" "}
                 {page === "growth" && <Growth />}{page === "analytics" && <Analytics />}
                 {page === "discussions" && <Discussions />}
+                {page === "instagram" && <Instagram />}
                 {page === "voice" && <SettingsPage />}
                 {page === "connections" && <Connections />}
               </motion.div>

@@ -10,6 +10,7 @@ import { Ambient } from "../visual";
 import { time } from "../api";
 import { Badge } from "../components";
 import type { Post, Settings } from "../../shared/types";
+import { POSTS_PER_DAY } from "../../shared/cadence";
 
 export function ScheduleHero({
   posts,
@@ -33,7 +34,7 @@ export function ScheduleHero({
         new Date(p.scheduled_at).getTime() > Date.now(),
     )
     .sort((a, b) => a.scheduled_at!.localeCompare(b.scheduled_at!))[0];
-  const target = settings?.dailyCount || 8;
+  const target = settings?.dailyCount || POSTS_PER_DAY;
   return (
     <section className="schedule-hero">
       <Ambient />
@@ -179,7 +180,7 @@ export function ScheduleSummary({
       <div className="summary-note">
         <Clock3 size={17} />
         <p>
-          Время публикаций выбирается автоматически. Обычный интервал — минимум 90 минут; для отдельно подготовленного сокращённого плана — 60 минут.
+          Время публикаций выбирается автоматически: 10 постов с 09:00 до 22:30 через каждые 90 минут; если день уже занят, интервал сокращается до 60 минут.
         </p>
       </div>
       <button className="summary-action" onClick={onCreate}>

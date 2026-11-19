@@ -1,0 +1,338 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DateTime } from 'luxon';
+import { PgDialect } from 'drizzle-orm/pg-core';
+
+vi.mock('../server/providers/deepseek.js', () => ({ generate: vi.fn() }));
+vi.mock('../server/db.js', async () => ({ sql: (await import('drizzle-orm')).sql, rows: vi.fn(async () => []), one: vi.fn() }));
+
+import { generate } from '../server/providers/deepseek.js';
+import { rows } from '../server/db.js';
+import { defaults } from '../server/defaults.js';
+import { AppError, ProviderError } from '../server/errors.js';
+import { buildBriefs, OPENINGS_BY_FORMAT, ENDINGS_BY_FORMAT, type Brief } from '../server/domain/briefs';
+import { orderFormats } from '../server/domain/post-formats';
+import { openingOf, endingOf } from '../server/domain/patterns';
+import { FORMATS, formatMix } from '../shared/formats';
+import {
+  dayPostsFor, invitationAllowed, kyivDayOf, loadWriterData, themeUsage, toCandidate, variantErrors, writeBriefs,
+  type EvidenceRecord, type HistoryPost, type WriterContext, type WrittenPost,
+} from '../server/services/post-writer';
+import { briefSpec, textFor } from './helpers/brief-text';
+
+const day = '2026-11-20';
+const gen = vi.mocked(generate);
+const spec = (b: Brief) => ({ format: b.format, opening: b.opening, ending: b.ending });
+const calls = (kind: string) => gen.mock.calls.filter(call => call[0] === kind);
+const input = (call: unknown[]): any => call[2];
+
+function defaultWriter(inp: any, call: number) {
+  return { variants: [{ text: textFor(briefSpec(inp), call, 'A') }, { text: textFor(briefSpec(inp), call, 'B') }], topic: 'Тема', reason: 'Причина' };
+}
+function defaultReview(inp: any, pick: (index: number) => 'A' | 'B' = () => 'A', mark: (index: number) => { blocking?: { variant: 'A' | 'B'; issue: string }[]; weak?: boolean } = () => ({})) {
+  return { items: inp.items.map((item: any) => ({ index: item.index, pick: pick(item.index), blocking: mark(item.index).blocking ?? [], weak: mark(item.index).weak ?? false, note: 'ok' })) };
+}
+function mockGenerate(handlers: { writer?: (inp: any, call: number) => unknown; review?: (inp: any, call: number) => unknown } = {}) {
+  let writerCalls = 0, reviewCalls = 0;
+  gen.mockReset();
+  gen.mockImplementation((async (kind: string, _instruction: string, inp: any) => {
+    if (kind === 'post-writer') { const call = writerCalls++; return handlers.writer ? handlers.writer(inp, call) : defaultWriter(inp, call); }
+    const call = reviewCalls++;
+    return handlers.review ? handlers.review(inp, call) : defaultReview(inp);
+  }) as never);
+}
+function context(over: Partial<WriterContext> = {}): WriterContext {
+  return { day, settings: defaults, history: [], evidence: [], deadline: Date.now() + 60_000, ...over };
+}
+function defaultBriefs(): Brief[] { return buildBriefs({ day, formats: ['dilemma', 'question', 'story'], usage: [] }); }
+function historyPost(over: Partial<HistoryPost> = {}): HistoryPost {
+  return { id: '1', text: 'Текст', theme: null, angle: null, format: null, status: 'published', at: '2026-11-19T10:00:00Z', ...over };
+}
+
+beforeEach(() => {
+  vi.mocked(rows).mockClear();
+  mockGenerate();
+});
+
+describe('post writer helpers', () => {
+  it('checks that the text helper satisfies every brief pattern', () => {
+    for (const format of FORMATS) for (const opening of OPENINGS_BY_FORMAT[format]) for (const ending of ENDINGS_BY_FORMAT[format]) {
+      const brief: Brief = { index: 0, format, theme: 'x', angle: 'y', audience: 'both', opening, ending, avoidOpenings: [], avoidEndings: [], evidenceId: null };
+      for (let n = 0; n < 10; n++) for (const variant of ['A', 'B'] as const) {
+        const text = textFor({ format, opening, ending }, n, variant);
+        expect(variantErrors(text, brief, defaults, []), `${format}/${opening}/${ending}/${n}/${variant}`).toEqual([]);
+        expect(openingOf(text)).toBe(opening);
+        expect(endingOf(text)).toBe(ending);
+      }
+    }
+  });
+});
+
+describe('writeBriefs', () => {
+  it('writes each brief with its own call and keeps the reviewed pick', async () => {
+    const briefs = defaultBriefs();
+    mockGenerate({ review: inp => defaultReview(inp, index => (index === 1 ? 'B' : 'A')) });
+    const result = await writeBriefs(briefs, context());
+    expect(result.posts.map(p => p.brief.index)).toEqual([0, 1, 2]);
+    expect(result.posts[1].text).toBe(textFor(spec(briefs[1]), 1, 'B'));
+    expect(result.posts[1].alternative).toBe(textFor(spec(briefs[1]), 1, 'A'));
+    expect(result.posts[0].text).toBe(textFor(spec(briefs[0]), 0, 'A'));
+    expect(result.posts[0].alternative).toBe(textFor(spec(briefs[0]), 0, 'B'));
+    expect(calls('post-writer')).toHaveLength(3);
+    expect(calls('post-review')).toHaveLength(1);
+  });
+
+  it('drops a variant that fails a check and keeps the other', async () => {
+    const briefs = defaultBriefs();
+    mockGenerate({
+      writer: (inp, call) => {
+        const out = defaultWriter(inp, call);
+        if (call === 0) {
+          const [first, ...rest] = out.variants[0].text.split(' ');
+          out.variants[0].text = `${first} — ${rest.join(' ')}`;
+        }
+        return out;
+      },
+    });
+    const result = await writeBriefs(briefs, context());
+    const item = input(calls('post-review')[0]).items.find((i: any) => i.index === 0);
+    expect(item.variants.map((v: any) => v.id)).toEqual(['B']);
+    expect(result.posts[0].text).toBe(textFor(spec(briefs[0]), 0, 'B'));
+    expect(result.posts[0].alternative).toBe('');
+  });
+
+  it('rejects a variant with a banned ending', async () => {
+    const [b0, ...others] = defaultBriefs();
+    expect(b0.ending).not.toBe('statement');
+    const brief0: Brief = { ...b0, avoidEndings: ['statement'] };
+    const banned = textFor({ ...spec(b0), ending: 'statement' }, 0, 'A');
+    expect(banned.endsWith('\n\nТак і домовились.')).toBe(true);
+    expect(variantErrors(banned, brief0, defaults, []).some(e => e.includes('Концовка'))).toBe(true);
+    mockGenerate({
+      writer: (inp, call) => {
+        const out = defaultWriter(inp, call);
+        if (call === 0) out.variants[0].text = banned;
+        return out;
+      },
+    });
+    const result = await writeBriefs([brief0, ...others], context());
+    const item = input(calls('post-review')[0]).items.find((i: any) => i.index === 0);
+    expect(item.variants.map((v: any) => v.id)).toEqual(['B']);
+    expect(result.posts[0].text).toBe(textFor(spec(b0), 0, 'B'));
+  });
+
+  it('keeps non-product posts free of Mimiao', async () => {
+    const briefs = defaultBriefs();
+    mockGenerate({
+      writer: (inp, call) => {
+        const out = defaultWriter(inp, call);
+        if (call === 0) {
+          const text = out.variants[0].text, end = `\n\n${text.split('\n\n').pop()}`;
+          out.variants[0].text = `${text.slice(0, -end.length)} Mimiao допоможе.${end}`;
+        }
+        return out;
+      },
+    });
+    await writeBriefs(briefs, context());
+    const item = input(calls('post-review')[0]).items.find((i: any) => i.index === 0);
+    expect(item.variants.map((v: any) => v.id)).toEqual(['B']);
+  });
+
+  it('retries a blocked brief once with another angle', async () => {
+    const briefs = defaultBriefs();
+    mockGenerate({
+      review: (inp, call) => defaultReview(inp, () => 'A', index => (call === 0 && index === 0
+        ? { blocking: [{ variant: 'A', issue: 'x' }, { variant: 'B', issue: 'y' }] } : {})),
+    });
+    const result = await writeBriefs(briefs, context());
+    const writers = calls('post-writer');
+    expect(writers).toHaveLength(4);
+    const first = input(writers[0]).brief, retry = input(writers[3]).brief;
+    expect(retry.angle !== first.angle || retry.theme !== first.theme).toBe(true);
+    expect(calls('post-review')).toHaveLength(2);
+    expect(result.posts).toHaveLength(3);
+    expect(result.posts[0].brief.angle !== briefs[0].angle || result.posts[0].brief.theme !== briefs[0].theme).toBe(true);
+  });
+
+  it('reports a brief that stays blocked', async () => {
+    mockGenerate({
+      review: inp => defaultReview(inp, () => 'A', index => (index === 0
+        ? { blocking: [{ variant: 'A', issue: 'x' }, { variant: 'B', issue: 'y' }] } : {})),
+    });
+    const result = await writeBriefs(defaultBriefs(), context());
+    expect(result.posts).toHaveLength(2);
+    expect(result.failures.some(f => f.startsWith('posts[0]'))).toBe(true);
+  });
+
+  it('keeps a weak post when the retry is also weak', async () => {
+    const briefs = defaultBriefs();
+    mockGenerate({ review: inp => defaultReview(inp, () => 'A', index => ({ weak: index === 0 })) });
+    const result = await writeBriefs(briefs, context());
+    expect(calls('post-writer')).toHaveLength(4);
+    expect(result.posts[0].text).toBe(textFor(spec(briefs[0]), 0, 'A'));
+  });
+
+  it('takes a stronger retry over a weak first draft', async () => {
+    const briefs = defaultBriefs();
+    mockGenerate({ review: (inp, call) => defaultReview(inp, () => 'A', index => ({ weak: call === 0 && index === 0 })) });
+    const result = await writeBriefs(briefs, context());
+    expect(calls('post-writer')).toHaveLength(4);
+    expect(result.posts[0].text).toBe(textFor(briefSpec(input(calls('post-writer')[3])), 3, 'A'));
+    expect(result.posts[0].text).not.toBe(textFor(spec(briefs[0]), 0, 'A'));
+  });
+
+  it('stops after three provider failures in a row', async () => {
+    const briefs = buildBriefs({ day, formats: orderFormats(formatMix(10), day), usage: [] });
+    mockGenerate({ writer: () => { throw new ProviderError(500, 'deepseek.generate'); } });
+    const result = await writeBriefs(briefs, context());
+    expect(calls('post-writer')).toHaveLength(3);
+    expect(calls('post-review')).toHaveLength(0);
+    expect(result.posts).toEqual([]);
+    expect(result.failures).toHaveLength(10);
+  });
+
+  it('starts nothing after the deadline', async () => {
+    const briefs = defaultBriefs();
+    const result = await writeBriefs(briefs, context({ deadline: Date.now() - 1 }));
+    expect(gen).not.toHaveBeenCalled();
+    expect(result.failures).toHaveLength(briefs.length);
+    expect(result.posts).toEqual([]);
+  });
+
+  it('returns nothing when the editor is unavailable', async () => {
+    mockGenerate({ review: () => { throw new ProviderError(500, 'deepseek.generate'); } });
+    const result = await writeBriefs(defaultBriefs(), context());
+    expect(result.posts).toEqual([]);
+    expect(result.failures.some(f => f.includes('Редактор недоступен'))).toBe(true);
+  });
+
+  it('rethrows a missing DeepSeek key', async () => {
+    mockGenerate({ writer: () => { throw new AppError(409, 'x', 'DEEPSEEK_MISSING'); } });
+    await expect(writeBriefs(defaultBriefs(), context())).rejects.toMatchObject({ code: 'DEEPSEEK_MISSING' });
+  });
+
+  it('never runs more than three writers at once', async () => {
+    const briefs = buildBriefs({ day, formats: orderFormats(formatMix(10), day), usage: [] });
+    let inFlight = 0, max = 0;
+    mockGenerate({
+      writer: async (inp, call) => {
+        inFlight++;
+        max = Math.max(max, inFlight);
+        await new Promise(resolve => setTimeout(resolve, 5));
+        inFlight--;
+        return defaultWriter(inp, call);
+      },
+    });
+    await writeBriefs(briefs, context());
+    expect(max).toBeLessThanOrEqual(3);
+    expect(max).toBeGreaterThanOrEqual(2);
+  });
+
+  it('records evidence only for a usable product source', async () => {
+    const briefs = buildBriefs({ day, formats: ['product'], usage: [], evidenceIds: ['e1'] });
+    const record: EvidenceRecord = { id: 'e1', title: 'Нотатка', text: 'Підтверджений матеріал', url: 'https://example.com/a', kind: 'founder', hypothesis: 'accounting', confirmed: true, permission: false };
+    const usable = await writeBriefs(briefs, context({ evidence: [record] }));
+    expect(usable.posts).toHaveLength(1);
+    expect(usable.posts[0]).toMatchObject({ evidenceId: 'e1', hypothesis: 'accounting', sourceUrls: ['https://example.com/a'] });
+    expect(gen.mock.calls[0][4]).toEqual(['https://example.com/a']);
+    expect(input(gen.mock.calls[0]).evidence).toEqual({ title: 'Нотатка', text: 'Підтверджений матеріал', url: 'https://example.com/a', kind: 'founder' });
+
+    mockGenerate();
+    const unusable = await writeBriefs(briefs, context({ evidence: [{ ...record, kind: 'customer' }] }));
+    expect(unusable.posts).toHaveLength(1);
+    expect(unusable.posts[0]).toMatchObject({ evidenceId: null, hypothesis: null, sourceUrls: [] });
+    expect(gen.mock.calls[0][4]).toEqual([]);
+    expect(input(gen.mock.calls[0]).evidence).toBeNull();
+  });
+
+  it('drops a post that repeats another post of the same day', async () => {
+    const [b0, b1] = buildBriefs({ day, formats: ['dilemma', 'dilemma'], usage: [] });
+    const twin: Brief = { ...b1, opening: b0.opening, ending: b0.ending, avoidOpenings: [], avoidEndings: [] };
+    mockGenerate({ writer: inp => defaultWriter(inp, 0) });
+    const result = await writeBriefs([b0, twin], context());
+    expect(result.posts).toHaveLength(1);
+    expect(result.failures.some(f => f.includes('повторяет другой пост этого дня'))).toBe(true);
+  });
+
+  it('sends a small brief-based input', async () => {
+    const briefs = defaultBriefs();
+    const history: HistoryPost[] = Array.from({ length: 50 }, (_, i) => historyPost({
+      id: String(i), text: textFor(spec(briefs[0]), 100 + i, 'A'), theme: i % 2 === 0 ? briefs[0].theme : null,
+      at: DateTime.fromISO('2026-11-19T12:00:00Z').minus({ hours: i }).toISO()!,
+    }));
+    await writeBriefs(briefs, context({ history }));
+    const inp = input(calls('post-writer')[0]);
+    expect(Object.keys(inp)).toEqual(['brief', 'knowledge', 'voice', 'forbidden', 'preferences', 'evidence', 'sameThemeHistory', 'recentOpenings', 'examples']);
+    expect(inp.recentOpenings).toHaveLength(20);
+    expect(inp.sameThemeHistory.length).toBeLessThanOrEqual(6);
+    expect(inp.sameThemeHistory.length).toBeGreaterThan(0);
+    const themed = new Set(history.filter(p => p.theme === briefs[0].theme).map(p => p.text));
+    for (const text of inp.sameThemeHistory) expect(themed.has(text)).toBe(true);
+    expect(Object.keys(inp.brief)).toEqual(['format', 'formatRules', 'length', 'audience', 'theme', 'situation', 'angle', 'opening', 'ending', 'neverOpenWith', 'neverEndWith', 'invitationAllowed']);
+  });
+
+  it('reports progress after every writer call', async () => {
+    const onProgress = vi.fn(async () => {});
+    await writeBriefs(defaultBriefs(), context({ onProgress }));
+    expect(onProgress).toHaveBeenCalledTimes(calls('post-writer').length);
+    expect(onProgress).toHaveBeenCalled();
+  });
+});
+
+describe('post writer data helpers', () => {
+  it('maps legacy posts to themes and keeps angles of themed posts', () => {
+    const history = [
+      historyPost({ id: '1', theme: null, text: 'Мама попросила не списувати два заняття.', at: '2026-11-19T10:00:00Z' }),
+      historyPost({ id: '2', theme: 'lateness', angle: 'group-waits', text: 'Текст', at: '2026-11-18T10:00:00Z' }),
+      historyPost({ id: '3', theme: null, text: 'Яка книжка вам сподобалась?', at: '2026-11-17T10:00:00Z' }),
+    ];
+    expect(themeUsage(history)).toEqual([
+      { theme: 'missed-lesson-charge', angle: null, at: '2026-11-19T10:00:00Z' },
+      { theme: 'lateness', angle: 'group-waits', at: '2026-11-18T10:00:00Z' },
+    ]);
+  });
+
+  it('selects posts of one Kyiv day', () => {
+    const posts = [
+      historyPost({ id: '3', at: '2026-11-20T23:00:00Z' }),
+      historyPost({ id: '2', at: '2026-11-20T10:00:00Z' }),
+      historyPost({ id: '1', at: '2026-11-19 22:30:00+00' }),
+    ];
+    expect(dayPostsFor(posts, day).map(p => p.id)).toEqual(['1', '2']);
+    expect(dayPostsFor(posts, day, ['1']).map(p => p.id)).toEqual(['2']);
+    expect(kyivDayOf('not a date')).toBe('');
+  });
+
+  it('maps a written post to the stored candidate', () => {
+    const brief = buildBriefs({ day, formats: ['question'], usage: [] })[0];
+    const post: WrittenPost = { brief, text: 'T', alternative: 'A', topic: 'Тема', reason: 'Причина', evidenceId: null, hypothesis: null, sourceUrls: [] };
+    expect(toCandidate(post)).toEqual({
+      evidenceId: null, hypothesis: null, text: 'T', alternative: 'A', category: 'life', sourceUrls: [], topic: 'Тема', reason: 'Причина',
+      trendId: null, format: 'question', theme: brief.theme, angle: brief.angle,
+    });
+  });
+
+  it('loads history and confirmed sources', async () => {
+    await loadWriterData();
+    const mocked = vi.mocked(rows);
+    expect(mocked).toHaveBeenCalledTimes(3);
+    const dialect = new PgDialect();
+    const first = dialect.sqlToQuery(mocked.mock.calls[0][0]).sql, second = dialect.sqlToQuery(mocked.mock.calls[1][0]).sql, third = dialect.sqlToQuery(mocked.mock.calls[2][0]).sql;
+    expect(first).toContain('FROM posts');
+    expect(first).toContain("interval '120 days'");
+    expect(second).toContain('FROM growth_sources');
+    expect(third).toContain("m.checkpoint='current'");
+  });
+
+  it('limits direct invitations to two a week', () => {
+    const now = Date.parse('2026-11-20T12:00:00Z');
+    const post = (text: string, at: string): HistoryPost => ({ id: at, text, theme: null, angle: null, format: 'product', status: 'published', at });
+    const invite = 'Спробуйте Mimiao 14 днів, посилання в профілі.';
+    expect(invitationAllowed([post(invite, '2026-11-19T10:00:00Z')], now)).toBe(true);
+    expect(invitationAllowed([post(invite, '2026-11-19T10:00:00Z'), post(invite, '2026-11-15T10:00:00Z')], now)).toBe(false);
+    expect(invitationAllowed([post(invite, '2026-11-19T10:00:00Z'), post(invite, '2026-11-10T10:00:00Z')], now)).toBe(true);
+    const [product] = buildBriefs({ day: '2026-11-20', formats: ['product'], usage: [] });
+    const text = textFor({ format: 'product', opening: product.opening, ending: product.ending }, 0, 'A').replace(/\n\n/, ' Спробуйте Mimiao 14 днів.\n\n');
+    expect(variantErrors(text, product, defaults, [], true).join(' ')).not.toContain('лимит');
+    expect(variantErrors(text, product, defaults, [], false).join(' ')).toContain('лимит прямых приглашений');
+  });
+});

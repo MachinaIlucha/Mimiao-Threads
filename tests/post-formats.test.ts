@@ -1,21 +1,21 @@
 import { expect, it } from 'vitest';
-import { formatTargets, remainingFormats, orderForSlots } from '../server/domain/post-formats.js';
+import { orderFormats } from '../server/domain/post-formats.js';
+import { formatMix } from '../shared/formats.js';
+import { DateTime } from 'luxon';
 
-it('splits the daily count into the reach mix', () => {
-  expect(formatTargets(8)).toEqual({ teaching: 4, life: 2, founder: 1, product: 1 });
-  expect(formatTargets(4)).toEqual({ teaching: 1, life: 1, founder: 1, product: 1 });
-  expect(formatTargets(3)).toEqual({ teaching: 2, life: 0, founder: 1, product: 0 });
-  expect(formatTargets(1)).toEqual({ teaching: 1, life: 0, founder: 0, product: 0 });
+it('orders the ten-post mix without equal neighbours and rotates the start', () => {
+  const firsts = new Set<string>();
+  for (let i = 0; i < 30; i++) {
+    const day = DateTime.fromISO('2026-11-20').plus({ days: i }).toISODate()!;
+    const ordered = orderFormats(formatMix(10), day);
+    expect([...ordered].sort()).toEqual([...formatMix(10)].sort());
+    for (let j = 1; j < ordered.length; j++) expect(ordered[j]).not.toBe(ordered[j - 1]);
+    firsts.add(ordered[0]);
+  }
+  expect(firsts.size).toBeGreaterThanOrEqual(4);
 });
 
-it('reports the formats still needed after approved posts', () => {
-  expect(remainingFormats(8, [{ category: 'teaching' }, { category: 'product' }])).toBe('teaching=3, life=2, founder=1, product=0');
-  expect(remainingFormats(1, [{ category: 'teaching' }, { category: 'teaching' }])).toBe('teaching=0, life=0, founder=0, product=0');
-});
-
-it('puts stories last and keeps the order within each group', () => {
-  const posts = [{ category: 'teaching', n: 1 }, { category: 'life', n: 2 }, { category: 'teaching', n: 3 }, { category: 'product', n: 4 }];
-  expect(orderForSlots(posts).map(p => p.n)).toEqual([2, 4, 1, 3]);
-  const none = [{ category: 'life', n: 1 }, { category: 'founder', n: 2 }];
-  expect(orderForSlots(none).map(p => p.n)).toEqual([1, 2]);
+it('handles empty and single inputs', () => {
+  expect(orderFormats([], '2026-11-20')).toEqual([]);
+  expect(orderFormats(['story'], '2026-11-20')).toEqual(['story']);
 });

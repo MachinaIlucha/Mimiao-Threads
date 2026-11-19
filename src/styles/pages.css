@@ -125,7 +125,11 @@ tbody tr:hover,tbody tr:focus-within { background: #e6aa5608; }
 .reply-card { padding: 28px; }
 .avatar.small { font-size: 14px; width: 30px; height: 30px; }
 .reply-card .inline { font-size: 13px; }
-.reply-card blockquote { font-size: 18px; margin: 24px 0; padding-left: 20px; border-left: 2px solid #e6aa5670; line-height: 1.8; color: var(--text); }
+.reply-card blockquote { font-size: 18px; margin: 24px 0; padding-left: 20px; border-left: 2px solid #e6aa5670; line-height: 1.8; color: var(--text); white-space: pre-line; overflow-wrap: anywhere; }
+.reply-card .field { display: grid; gap: 6px; margin-top: 14px; font-size: 13px; color: var(--muted); }
+.reply-card .field textarea { width: 100%; }
+.reply-card.is-replied { opacity: .62; }
+.brief-slides { margin: 12px 0 18px; padding-left: 22px; display: grid; gap: 10px; font-size: 14px; line-height: 1.6; }
 .reply-controls { display: flex; justify-content: space-between; align-items: center; gap: 20px; margin-bottom: 20px; }
 .reply-controls select { width: 220px; font-size: 13px; }
 .checkbox { flex-direction: row; align-items: center; font-size: 13px; line-height: 1.7; margin: 0; font-weight: 500; }

@@ -1,6 +1,6 @@
 import { describe,it,expect } from 'vitest';
 import { DateTime } from 'luxon';
-import { availableSlotsFor,dueDecision } from '../server/domain/schedule';
+import { availableSlotsFor,dueDecision,slotCapacity } from '../server/domain/schedule';
 const zone='Europe/Kyiv';
 const now=new Date('2026-10-21T18:00:00Z');
 describe('available plan slots',()=>{
@@ -45,4 +45,19 @@ describe('available plan slots',()=>{
  });
  it.each([0,11,1.5,NaN])('rejects invalid count %s',count=>expect(()=>availableSlotsFor('2026-10-22',count,[],now)).toThrow(expect.objectContaining({statusCode:400})));
  it.each(['2026-02-30','2026-10-20','2026-1-22','invalid'])('rejects invalid day %s',day=>expect(()=>availableSlotsFor(day,10,[],now)).toThrow(expect.objectContaining({statusCode:400})));
+});
+describe('slot capacity',()=>{
+ it('fits ten posts on a free future day',()=>{
+  expect(slotCapacity('2026-10-22',[],now)).toBe(10);
+ });
+ it('loses one slot to an occupied morning post',()=>{
+  expect(slotCapacity('2026-10-22',['2026-10-22T06:00:00Z'],now)).toBe(9);
+ });
+ it('gains slots at sixty minutes',()=>{
+  const late=now;
+  expect(slotCapacity('2026-10-21',[],late,60)).toBeGreaterThan(slotCapacity('2026-10-21',[],late,90));
+ });
+ it('rejects a past day',()=>{
+  expect(()=>slotCapacity('2026-10-20',[],now)).toThrow(expect.objectContaining({statusCode:400}));
+ });
 });

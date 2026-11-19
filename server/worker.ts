@@ -15,9 +15,11 @@ import { safeMessage } from './errors.js';
 import { tomorrow } from './domain/schedule.js';
 import { checkBrowser,closeBrowser } from './browser/session.js';
 import { ensureDailyQuota } from './services/quota.js';
+import { discoverThreads } from './services/discovery.js';
+import { prepareInstagramBriefs } from './services/instagram.js';
 validateConfig();await migrate();await startQueue();
-const handlers={research,prepare:()=>prepareDay(),publish:publishDue,reconcile,metrics:collectMetrics,replies:collectReplies,refresh:refreshToken,history:async()=>{await importHistory();await collectMetrics();},review:weeklyReview,optimize,evergreen:replaceExpired,'browser-check':checkBrowser,quota:()=>ensureDailyQuota()};
-const schedules={research:'0 18 * * *',prepare:'0 19 * * *',publish:'* * * * *',reconcile:'*/5 * * * *',metrics:'*/15 * * * *',replies:'*/15 * * * *',refresh:'0 7 * * *',history:'0 6 * * *',review:'0 10 * * 1',optimize:'30 17 * * *',evergreen:'*/10 * * * *',quota:'5 * * * *'};
+const handlers={research,prepare:()=>prepareDay(),publish:publishDue,reconcile,metrics:collectMetrics,replies:collectReplies,refresh:refreshToken,history:async()=>{await importHistory();await collectMetrics();},review:weeklyReview,optimize,evergreen:replaceExpired,'browser-check':checkBrowser,quota:()=>ensureDailyQuota(),discover:()=>discoverThreads(),instagram:()=>prepareInstagramBriefs()};
+const schedules={research:'0 18 * * *',prepare:'0 19 * * *',publish:'* * * * *',reconcile:'*/5 * * * *',metrics:'*/15 * * * *',replies:'*/15 * * * *',refresh:'0 7 * * *',history:'0 6 * * *',review:'0 10 * * 1',optimize:'30 17 * * *',evergreen:'*/10 * * * *',quota:'5 * * * *',discover:'0 10,15,20 * * *',instagram:'0 11 * * 1'};
 for(const name of jobNames){await boss.work(name,async jobs=>{for(const job of jobs){
  let request:PrepareRequest|undefined;
  try{

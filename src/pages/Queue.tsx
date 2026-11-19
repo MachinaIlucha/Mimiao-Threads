@@ -195,7 +195,7 @@ export function Queue({ calendar }: { calendar: boolean }) {
                   </div>
                   <div className="post-content">
                     <div className="post-meta">
-                      <span>{labels[p.category]}</span>
+                      <span>{labels[p.format ?? p.category]}</span>
                       <Badge value={p.status} />
                     </div>
                     <p>{p.text || "Новый черновик"}</p>

@@ -1,12 +1,29 @@
 import { CLIENT_VOICE } from '../../shared/client-voice.js';
 import { CLIENT_COMMUNICATION_SOURCES } from '../../shared/client-communication-sources.js';
-import { threadBatchLayoutErrors, threadLayoutErrors } from './thread-layout.js';
+import { threadLayoutErrors } from './thread-layout.js';
 
-const publicCopyKinds = new Set(['daily-plan', 'variant', 'evergreen', 'reply']);
-const audienceCopyKinds = new Set(['daily-plan', 'variant', 'evergreen']);
+/** Kinds that receive the voice rules in the system prompt. */
+const voiceKinds = new Set(['post-writer', 'variant', 'reply', 'thread-reply']);
+/** Kinds that also receive the three full client-communication documents. */
+const sourceKinds = new Set(['reply']);
+/** Kinds whose whole response is checked here; post-writer checks each variant in its own pipeline. */
+const checkedKinds = new Set(['variant', 'reply', 'thread-reply']);
+const DASH_MESSAGE = 'Стиль общения Mimiao: перепишите текст без тире, а диапазоны выразите словами.';
+
+function hasDash(text: string | undefined): boolean {
+  if (!text) return false;
+  const prose = text.replace(/https?:\/\/\S+/g, '');
+  return /[‒-―⸺⸻]|(?:^|\s)[-‐‑](?=\s|$)|\d[-‐‑]\d/u.test(prose);
+}
+
+/** Style problems of one public post text: dashes, literal "\n" escapes, more than two emoji. */
+export function postTextErrors(text: string): string[] {
+  return [...(hasDash(text) ? [DASH_MESSAGE] : []), ...threadLayoutErrors(text)];
+}
 
 export function clientVoiceInstruction(kind: string): string {
-  if (!publicCopyKinds.has(kind)) return '';
+  if (!voiceKinds.has(kind)) return '';
+  if (!sourceKinds.has(kind)) return `\n\nГолос и правила Mimiao для публикаций в Threads:\n${CLIENT_VOICE}`;
   const sources = CLIENT_COMMUNICATION_SOURCES.map(source =>
     `=== ${source.source} | полный исходник, снимок ${source.capturedAt} ===\n${source.text}\n=== Конец ${source.source} ===`
   ).join('\n\n');
@@ -21,24 +38,12 @@ ${CLIENT_VOICE}`;
 
 /** Validate only public copy, not source URLs, research or internal explanations. */
 export function clientVoiceErrors(kind: string, result: unknown): string[] {
-  if (!publicCopyKinds.has(kind)) return [];
-  const value = result as { posts?: { text: string; alternative: string }[]; text?: string; alternative?: string; draft?: string };
-  const copy = kind === 'daily-plan'
-    ? (value.posts || []).flatMap((p,i) => [{field:`posts[${i}].text`,text:p.text},{field:`posts[${i}].alternative`,text:p.alternative}])
-    : kind === 'reply' ? [{field:'draft',text:value.draft}]
-    : [{field:'text',text:value.text},...(typeof value.alternative==='string'?[{field:'alternative',text:value.alternative}]:[])];
-  const texts = copy.map(p=>p.text);
-  const hasDash = texts.some(text => {
-    if (!text) return false;
-    const prose = text.replace(/https?:\/\/\S+/g, '');
-    return /[\u2012-\u2015\u2e3a\u2e3b]|(?:^|\s)[-\u2010\u2011](?=\s|$)|\d[-\u2010\u2011]\d/u.test(prose);
-  });
-  const errors = hasDash ? ['Стиль общения Mimiao: перепишите текст без тире, а диапазоны выразите словами.'] : [];
-  if(audienceCopyKinds.has(kind)){
-    for(const {field,text} of copy){
-      errors.push(...threadLayoutErrors(text || '').map(error => `${field}: ${error}`));
-    }
-  }
-  if(kind==='daily-plan')errors.push(...threadBatchLayoutErrors(value.posts || []));
+  if (!checkedKinds.has(kind)) return [];
+  const value = result as { text?: string; alternative?: string; draft?: string };
+  const copy = kind === 'reply'
+    ? [{ field: 'draft', text: value.draft }]
+    : [{ field: 'text', text: value.text }, ...(typeof value.alternative === 'string' ? [{ field: 'alternative', text: value.alternative }] : [])];
+  const errors = copy.some(p => hasDash(p.text)) ? [DASH_MESSAGE] : [];
+  if (kind !== 'reply') for (const { field, text } of copy) errors.push(...threadLayoutErrors(text || '').map(error => `${field}: ${error}`));
   return errors;
 }

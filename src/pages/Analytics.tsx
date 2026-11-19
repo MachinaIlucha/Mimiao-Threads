@@ -10,6 +10,7 @@ import { Editor } from "./editor/Editor";
 export function Analytics() {
   const { data, error, isPending } = useData("/analytics"),
     action = useAction();
+  const formats = useData<any[]>("/analytics/formats");
   const [selected, setSelected] = useState<Post>(),
     [window, setWindow] = useState("current");
   const account = data?.account || [],
@@ -115,6 +116,7 @@ export function Analytics() {
                     <tr>
                       <th>Пост</th>
                       <th>Просмотры</th>
+                      <th>Лайки</th>
                       <th>Ответы</th>
                       <th>Содержательные**</th>
                       <th>Подписки*</th>
@@ -130,11 +132,12 @@ export function Analytics() {
                             {p.text.slice(0, 105)}
                             {p.text.length > 105 ? "…" : ""}
                             <small>
-                              {labels[p.category]} · {time(p.published_at)}
+                              {labels[p.format ?? p.category]} · {time(p.published_at)}
                             </small>
                           </button>
                         </td>
                         <td>{number(m?.views ?? manual?.views)}</td>
+                        <td>{number(m?.likes)}</td>
                         <td>{number(m?.replies)}</td>
                         <td>{number(p.meaningful_count)}</td>
                         <td>{number(m?.follows ?? manual?.follows)}</td>
@@ -152,8 +155,41 @@ export function Analytics() {
             <p className="table-caption">
               * Данные из видимой статистики Threads или ручного ввода. ** Собранные и классифицированные
               ответы за всё время, не все возможные комментарии. «—» означает
-              отсутствие данных. Нажмите на пост, чтобы добавить замер.
+              отсутствие данных. Нажмите на пост, чтобы добавить замер. Лайки включают лайки знакомых, поэтому в выводах о форматах не используются.
             </p>
+          </section>
+          <section className="cohorts">
+            <h2>Форматы за 28 дней</h2>
+            <p className="muted">Замеры не раньше чем через сутки после публикации. Индекс 1,00 означает обычный пост в то же время суток. Когда у двух форматов по 20 замеров и индексы явно расходятся, один слот в день переходит от слабого формата к сильному.</p>
+            {formats.isPending ? (
+              <Busy />
+            ) : formats.error ? (
+              <ErrorMessage error={formats.error} />
+            ) : !formats.data?.some((f: any) => f.posts > 0) ? (
+              <p className="hint">Индекс появится после первых замеров новых постов.</p>
+            ) : (
+              <div className="panel table-scroll">
+                <table>
+                  <thead><tr><th>Формат</th><th>Постов</th><th>Медиана просмотров</th><th>Медиана ответов</th><th>Индекс</th></tr></thead>
+                  <tbody>
+                    {formats.data.map((f: any) => (
+                      <tr key={f.format}>
+                        <td>{labels[f.format]}</td>
+                        <td>{f.posts}{f.posts > 0 && f.posts < 20 ? " · малая выборка" : ""}</td>
+                        <td>{number(f.medianViews)}</td>
+                        <td>{number(f.medianReplies)}</td>
+                        <td>
+                          {f.score === null
+                            ? "—"
+                            : Number(f.score).toFixed(2).replace(".", ",") +
+                              (f.posts > 0 && f.posts < 20 ? " · мало данных" : "")}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
           <section className="cohorts">
             <h2>Какие рубрики работают</h2>
@@ -240,7 +276,7 @@ export function Analytics() {
             <h2>Эксперименты частоты</h2>
             <p className="muted">
               После 28 дней сопоставимых данных: 28-дневное сравнение текущей
-              частоты и +1 поста, максимум 8 в день. Рост — только при
+              частоты и +1 поста, максимум 10 в день. Рост — только при
               достаточных данных.
             </p>
             {data?.experiments?.map((e: any) => (
