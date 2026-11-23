@@ -79,6 +79,29 @@ export async function chooseTopic(page:Page,dialog:Locator,topic:string):Promise
  try{if(await field.count()===1)await field.fill('');}catch{ /* the post still goes out */ }
  return false;
 }
+/** Since 2026-11-23 hovering the small «New thread» icon expands it into a wide «New thread» button that covers the
+ * icon, so a normal click (which hovers first) sees its own target covered and waits until it times out. Right after
+ * the page loads a transparent layer also covers the icon for a moment. So: wait until a «New thread» button is on
+ * top, mark it, then click that spot without the hit-target check; the click lands on the expanded button, which
+ * opens the same composer. Stops before typing when no such button comes on top. */
+export async function openComposer(page:Page){
+ try{
+  await page.waitForFunction(()=>{
+   const named=(el:Element)=>/^(New thread|Новая ветка|Новий допис)$/.test((el.getAttribute('aria-label')||(el as HTMLElement).innerText||'').trim());
+   for(const el of Array.from(document.querySelectorAll('[data-studio-target]')))el.removeAttribute('data-studio-target');
+   for(const el of Array.from(document.querySelectorAll('button,[role="button"]')).filter(named)){
+    const box=el.getBoundingClientRect();
+    if(!box.width||!box.height)continue;
+    const top=document.elementFromPoint(box.left+box.width/2,box.top+box.height/2);
+    if(top&&(top===el||el.contains(top))){el.setAttribute('data-studio-target','new-thread');return true;}
+   }
+   return false;
+  },null,{timeout:10000});
+ }catch{
+  throw new AppError(409,'Кнопка нового поста в Threads не найдена или закрыта другим элементом. Публикация остановлена до проверки интерфейса.');
+ }
+ await page.locator('[data-studio-target="new-thread"]').click({force:true,timeout:15000});
+}
 export async function publishInBrowser(post:Post,beforeSend:(baseline:string[],sentAt:string)=>Promise<void>):Promise<BrowserPostEvidence&{topic?:string|null}>{
  const files=await attachments(post.media_ids);
  return withBrowser(async page=>{
@@ -88,7 +111,7 @@ export async function publishInBrowser(post:Post,beforeSend:(baseline:string[],s
   // Capture every visible permalink, including cards whose text structure has changed.
   const baseline=(await page.locator('a[href*="/@mimiao.crm/post/"]').evaluateAll(els=>els.map(e=>(e as HTMLAnchorElement).href))).map(postUrl).filter((x):x is string=>!!x);
   if(before.some(p=>p.text.replace(/\s+/gu,' ').trim()===post.text.replace(/\s+/gu,' ').trim()))throw new AppError(409,'Такой текст уже виден в профиле. Проверьте, не опубликован ли пост вручную.');
-  await page.getByRole('button',{name:/^New thread$|^Новая ветка$|^Новий допис$/}).click();
+  await openComposer(page);
   const dialog=page.getByRole('dialog');
   await dialog.waitFor();
   await dialog.getByText(threadsUsername,{exact:true}).waitFor();

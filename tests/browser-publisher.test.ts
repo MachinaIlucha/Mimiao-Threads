@@ -4,7 +4,7 @@ const fake=vi.hoisted(()=>({
  editor:{count:vi.fn(),fill:vi.fn(),innerText:vi.fn()},
  send:{isEnabled:vi.fn(),click:vi.fn()},
  topic:{count:vi.fn(),fill:vi.fn()},option:{waitFor:vi.fn(),click:vi.fn()},
- upload:{setInputFiles:vi.fn()},wait:vi.fn(),open:vi.fn(),
+ upload:{setInputFiles:vi.fn()},wait:vi.fn(),open:vi.fn(),mark:vi.fn(),
  evaluate:vi.fn(),preview:vi.fn(),identity:vi.fn(),one:vi.fn(),stat:vi.fn()
 }));
 vi.mock('../server/db',()=>({sql:vi.fn(),one:fake.one}));
@@ -12,14 +12,15 @@ vi.mock('node:fs/promises',()=>({stat:fake.stat}));
 vi.mock('../server/browser/session',()=>({
  assertOwnAccount:fake.identity,setBrowserStatus:vi.fn(),
  withBrowser:async(fn:any)=>fn({
-  goto:vi.fn(),evaluate:fake.evaluate,waitForFunction:fake.preview,
-  locator:()=>({evaluateAll:async()=>[],first:()=>({waitFor:fake.wait})}),
+  goto:vi.fn(),evaluate:fake.evaluate,
+  // The composer button is chosen in the page (data-studio-target), then clicked through a locator.
+  waitForFunction:(fn:Function,arg:unknown,options:unknown)=>String(fn).includes('data-studio-target')?fake.mark(fn):fake.preview(fn,arg,options),
+  locator:(selector:string)=>selector==='[data-studio-target="new-thread"]'?{click:fake.open}:({evaluateAll:async()=>[],first:()=>({waitFor:fake.wait})}),
   getByRole:(role:string,options?:{name:RegExp|string})=>role==='dialog'?{
    waitFor:fake.wait,getByText:()=>({waitFor:fake.wait}),
    locator:(selector:string)=>selector==='input[type="search"]'?fake.topic:fake.upload,
    getByRole:(r:string)=>r==='textbox'?fake.editor:fake.send
-  }:role==='option'?{first:()=>fake.option}
-  :options?.name instanceof RegExp&&options.name.source.includes('New thread')?{click:fake.open}:{waitFor:fake.wait}
+  }:role==='option'?{first:()=>fake.option}:{waitFor:fake.wait}
  })
 }));
 import {publishInBrowser} from '../server/browser/publisher';
@@ -29,7 +30,21 @@ beforeEach(()=>{
  vi.resetAllMocks();fake.editor.count.mockResolvedValue(1);fake.editor.innerText.mockResolvedValue(post.text);
  fake.send.isEnabled.mockResolvedValue(true);fake.evaluate.mockResolvedValue([{url:'https://www.threads.com/@mimiao.crm/post/old',text:'Попередній допис',timestamp:'2025-01-01T00:00:00Z',images:0}]);
  fake.one.mockResolvedValue({storage_name:'photo.jpg'});fake.stat.mockResolvedValue({isFile:()=>true});
- fake.topic.count.mockResolvedValue(0);
+ fake.topic.count.mockResolvedValue(0);fake.mark.mockResolvedValue(true);
+});
+describe('opening the composer',()=>{
+ it('clicks the New thread button that is on top',async()=>{
+  await expect(publishInBrowser(post,vi.fn(async()=>{throw new Error('stop at boundary');}))).rejects.toThrow('stop at boundary');
+  expect(fake.mark).toHaveBeenCalledOnce();expect(fake.open).toHaveBeenCalledOnce();
+  expect(fake.open).toHaveBeenCalledWith({force:true,timeout:15000});
+  expect(fake.mark.mock.invocationCallOrder[0]).toBeLessThan(fake.open.mock.invocationCallOrder[0]);
+ });
+ it('stops before typing when no New thread button is on top',async()=>{
+  fake.mark.mockRejectedValue(new Error('timeout'));const before=vi.fn();
+  await expect(publishInBrowser(post,before)).rejects.toThrow('Кнопка нового поста');
+  expect(fake.open).not.toHaveBeenCalled();expect(fake.editor.fill).not.toHaveBeenCalled();
+  expect(before).not.toHaveBeenCalled();expect(fake.send.click).not.toHaveBeenCalled();
+ });
 });
 describe('browser composer preflight and sending boundary',()=>{
  it('does not send if the known profile cannot be parsed or already contains the text',async()=>{
