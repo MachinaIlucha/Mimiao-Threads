@@ -3,6 +3,7 @@ import type {Post} from '../shared/types';
 const fake=vi.hoisted(()=>({
  editor:{count:vi.fn(),fill:vi.fn(),innerText:vi.fn()},
  send:{isEnabled:vi.fn(),click:vi.fn()},
+ topic:{count:vi.fn(),fill:vi.fn()},option:{waitFor:vi.fn(),click:vi.fn()},
  upload:{setInputFiles:vi.fn()},wait:vi.fn(),open:vi.fn(),
  evaluate:vi.fn(),preview:vi.fn(),identity:vi.fn(),one:vi.fn(),stat:vi.fn()
 }));
@@ -13,10 +14,12 @@ vi.mock('../server/browser/session',()=>({
  withBrowser:async(fn:any)=>fn({
   goto:vi.fn(),evaluate:fake.evaluate,waitForFunction:fake.preview,
   locator:()=>({evaluateAll:async()=>[],first:()=>({waitFor:fake.wait})}),
-  getByRole:(role:string,options?:{name:RegExp})=>role==='dialog'?{
-   waitFor:fake.wait,getByText:()=>({waitFor:fake.wait}),locator:()=>fake.upload,
+  getByRole:(role:string,options?:{name:RegExp|string})=>role==='dialog'?{
+   waitFor:fake.wait,getByText:()=>({waitFor:fake.wait}),
+   locator:(selector:string)=>selector==='input[type="search"]'?fake.topic:fake.upload,
    getByRole:(r:string)=>r==='textbox'?fake.editor:fake.send
-  }:options?.name.source.includes('New thread')?{click:fake.open}:{waitFor:fake.wait}
+  }:role==='option'?{first:()=>fake.option}
+  :options?.name instanceof RegExp&&options.name.source.includes('New thread')?{click:fake.open}:{waitFor:fake.wait}
  })
 }));
 import {publishInBrowser} from '../server/browser/publisher';
@@ -26,6 +29,7 @@ beforeEach(()=>{
  vi.resetAllMocks();fake.editor.count.mockResolvedValue(1);fake.editor.innerText.mockResolvedValue(post.text);
  fake.send.isEnabled.mockResolvedValue(true);fake.evaluate.mockResolvedValue([{url:'https://www.threads.com/@mimiao.crm/post/old',text:'Попередній допис',timestamp:'2025-01-01T00:00:00Z',images:0}]);
  fake.one.mockResolvedValue({storage_name:'photo.jpg'});fake.stat.mockResolvedValue({isFile:()=>true});
+ fake.topic.count.mockResolvedValue(0);
 });
 describe('browser composer preflight and sending boundary',()=>{
  it('does not send if the known profile cannot be parsed or already contains the text',async()=>{
@@ -68,5 +72,38 @@ describe('browser composer preflight and sending boundary',()=>{
  it('does not click if pause or durable persistence blocks the boundary',async()=>{
   await expect(publishInBrowser(post,async()=>{throw new Error('paused');})).rejects.toThrow('paused');
   expect(fake.send.click).not.toHaveBeenCalled();
+ });
+});
+describe('topic in the composer',()=>{
+ const profile=[{url:'https://www.threads.com/@mimiao.crm/post/old',text:'Попередній допис',timestamp:'2025-01-01T00:00:00Z',images:0}];
+ const stop=()=>vi.fn(async()=>{throw new Error('stop at boundary');});
+ it('picks the post topic before typing the text',async()=>{
+  fake.topic.count.mockResolvedValue(1);fake.option.waitFor.mockResolvedValue(undefined);fake.option.click.mockResolvedValue(undefined);
+  fake.evaluate.mockResolvedValueOnce(profile).mockResolvedValueOnce({value:'Власники Шкіл',open:false});
+  const before=stop();
+  await expect(publishInBrowser(post,before)).rejects.toThrow('stop at boundary');
+  expect(fake.topic.fill.mock.calls).toEqual([['Власники Шкіл']]);
+  expect(fake.option.click).toHaveBeenCalledOnce();
+  expect(fake.topic.fill.mock.invocationCallOrder[0]).toBeLessThan(fake.editor.fill.mock.invocationCallOrder[0]);
+  expect(fake.send.click).not.toHaveBeenCalled();
+ });
+ it('clears the field and still reaches the send boundary when no suggestion appears',async()=>{
+  fake.topic.count.mockResolvedValue(1);fake.option.waitFor.mockRejectedValue(new Error('timeout'));
+  const before=stop();
+  await expect(publishInBrowser(post,before)).rejects.toThrow('stop at boundary');
+  expect(fake.topic.fill.mock.calls).toEqual([['Власники Шкіл'],['']]);
+  expect(fake.editor.fill).toHaveBeenCalledWith(post.text);
+  expect(before).toHaveBeenCalledOnce();
+ });
+ it('clears a topic the field did not keep',async()=>{
+  fake.topic.count.mockResolvedValue(1);fake.option.waitFor.mockResolvedValue(undefined);fake.option.click.mockResolvedValue(undefined);
+  fake.evaluate.mockResolvedValueOnce(profile).mockResolvedValueOnce({value:'',open:true});
+  await expect(publishInBrowser(post,stop())).rejects.toThrow('stop at boundary');
+  expect(fake.topic.fill.mock.calls).toEqual([['Власники Шкіл'],['']]);
+ });
+ it('leaves a composer without a topic field alone',async()=>{
+  const before=stop();
+  await expect(publishInBrowser(post,before)).rejects.toThrow('stop at boundary');
+  expect(fake.topic.fill).not.toHaveBeenCalled();expect(before).toHaveBeenCalledOnce();
  });
 });

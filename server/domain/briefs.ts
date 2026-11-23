@@ -27,7 +27,7 @@ export interface BriefInput { day: string; formats: readonly Format[]; usage: re
 export const OPENINGS_BY_FORMAT: Readonly<Record<Format, readonly Opening[]>> = {
   dilemma: ['address', 'statement', 'number'],
   question: ['address', 'question'],
-  story: ['retold', 'quote', 'number', 'statement'],
+  story: ['quote', 'number', 'statement'],
   opinion: ['statement', 'address'],
   useful: ['address', 'statement', 'number'],
   product: ['statement', 'question', 'address'],
@@ -40,6 +40,8 @@ export const ENDINGS_BY_FORMAT: Readonly<Record<Format, readonly Ending[]>> = {
   useful: ['question', 'statement'],
   product: ['statement', 'question'],
 };
+/** Openings no brief may request. A retold opening invents a narrator: «Репетиторка розповіла:» (owner decision 2026-11-23). */
+export const NEVER_OPENINGS: readonly Opening[] = ['retold'];
 /** Caps for a ten-post day; capFor scales them to other day sizes. */
 export const OPENING_CAP: Readonly<Record<Opening, number>> = { retold: 1, address: 4, quote: 2, number: 2, question: 3, statement: 4 };
 export const ENDING_CAP: Readonly<Record<Ending, number>> = { agree: 1, binary: 4, question: 6, statement: 5 };
@@ -109,7 +111,7 @@ export function buildBriefs(input: BriefInput): Brief[] {
     const theme = rankThemes(fresh.length ? fresh : compatible, input.day, themes)[0];
     chosen.add(theme.key);
     const angle = rankAngles(theme, input.day, angles, new Set())[0];
-    const bannedOpenings = OPENINGS.filter(o => (openCount.get(o) ?? 0) >= capFor(OPENING_CAP[o], dayTotal) || o === previousOpening);
+    const bannedOpenings = OPENINGS.filter(o => NEVER_OPENINGS.includes(o) || (openCount.get(o) ?? 0) >= capFor(OPENING_CAP[o], dayTotal) || o === previousOpening);
     const rotationO = stableHash(`${input.day}|opening|${index}`);
     const opening = pick(OPENINGS_BY_FORMAT[format], bannedOpenings, rotationO) ?? pick(OPENINGS, bannedOpenings, rotationO) ?? OPENINGS_BY_FORMAT[format][0];
     const bannedEndings = ENDINGS.filter(e => (endCount.get(e) ?? 0) >= capFor(ENDING_CAP[e], dayTotal));

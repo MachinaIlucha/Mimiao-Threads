@@ -27,6 +27,14 @@ session implementation; review and test this contract before upgrading CPM.
 Camoufox fills the composer through keyboard selection, deletion and typing to
 avoid duplicated text in the rich editor. Exact-text verification remains required
 before recording the send boundary or clicking Post.
+
+Every new thread goes out in a Threads topic (owner decision 2026-11-23). After the composer opens, the publisher
+types the topic into the composer's topic field (`input[type="search"]`), clicks the exact suggestion and checks
+the field. When the field or the suggestion is missing, it clears the field and sends the post without a topic.
+The topic follows the theme's audience: tutors and mixed themes go to «Репетитори», school themes and product notes
+to «Власники Шкіл», posts without a known theme to «Власники Шкіл» (`server/domain/topics.ts`). The API transport
+sends the same value as `topic_tag`.
+
 After sending, confirmation allows up to 20 seconds for rendered post cards to
 hydrate. This repeats read-only DOM checks, never the Post click. Exact text,
 publication time, a new permalink and all attachments are still required. If no

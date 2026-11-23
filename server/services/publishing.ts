@@ -8,6 +8,7 @@ import { threads, paged, mediaFields, connection } from '../providers/threads.js
 import { settings, event } from './state.js';
 import { dueDecision, MIN_PUBLISH_GAP_MINUTES } from '../domain/schedule.js';
 import { checkText } from '../domain/editorial.js';
+import { postFields } from '../domain/topics.js';
 import type { Post } from '../../shared/types.js';
 import { publishInBrowser,reconcileBrowserBatch,browserPublishError } from '../browser/publisher.js';
 import type { BrowserPostEvidence } from '../browser/evidence.js';
@@ -18,11 +19,11 @@ async function createContainer(post:Post) {
  for(const id of post.media_ids){
   const media=await one(sql`SELECT * FROM media WHERE id=${id}::uuid`);if(!media)throw new AppError(409,'Прикреплённое фото отсутствует');
   await stat(path.join(config.mediaDir,media.storage_name));
-  const created=await threads('me/threads',{media_type:'IMAGE',image_url:mediaUrl(id),alt_text:media.alt,...(post.media_ids.length>1?{is_carousel_item:'true'}:{text:post.text})},'POST');
+  const created=await threads('me/threads',{media_type:'IMAGE',image_url:mediaUrl(id),alt_text:media.alt,...(post.media_ids.length>1?{is_carousel_item:'true'}:postFields(post))},'POST');
   if(!created.id)throw new AppError(502,'Meta не вернула контейнер изображения');children.push(created.id);
  }
  if(children.length===1)return children[0];
- const created=await threads('me/threads',children.length?{media_type:'CAROUSEL',children:children.join(','),text:post.text}:{media_type:'TEXT',text:post.text},'POST');
+ const created=await threads('me/threads',children.length?{media_type:'CAROUSEL',children:children.join(','),...postFields(post)}:{media_type:'TEXT',...postFields(post)},'POST');
  if(!created.id)throw new AppError(502,'Meta не вернула контейнер');return String(created.id);
 }
 async function published(postId:string,attemptId:string,providerId:string) {
@@ -32,11 +33,11 @@ async function published(postId:string,attemptId:string,providerId:string) {
   await tx(sql`UPDATE publish_attempts SET phase='published',provider_id=${providerId},updated_at=now() WHERE id=${attemptId}::uuid`);
  });await event('publish','success','Пост опубликован',{postId,providerId});
 }
-async function browserPublished(postId:string,attemptId:string,result:BrowserPostEvidence){
+async function browserPublished(postId:string,attemptId:string,result:BrowserPostEvidence&{topic?:string|null}){
  await transaction(async tx=>{
   await tx(sql`UPDATE posts SET status='published',publication_method='browser',permalink=${result.url},published_at=${result.timestamp}::timestamptz,updated_at=now(),error=NULL WHERE id=${postId}::uuid`);
   await tx(sql`UPDATE publish_attempts SET phase='published',updated_at=now() WHERE id=${attemptId}::uuid`);
- });await event('publish','success','Пост опубликован через браузер',{postId,permalink:result.url});
+ });await event('publish','success','Пост опубликован через браузер',{postId,permalink:result.url,topic:result.topic??null});
 }
 export async function reconcile() {
  await rows(sql`UPDATE posts SET status='unknown',error='Worker остановился во время отправки. Выполняется сверка.' WHERE status='publishing' AND updated_at<now()-interval '10 minutes'`);

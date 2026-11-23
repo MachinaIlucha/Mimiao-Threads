@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { openingOf, endingOf, firstSentence, lastSentence, type Opening, type Ending } from '../server/domain/patterns';
+import { openingOf, endingOf, firstSentence, lastSentence, retellsNarrator, type Opening, type Ending } from '../server/domain/patterns';
 
 describe('openingOf', () => {
   it.each<[string, Opening]>([
@@ -35,4 +35,16 @@ describe('endingOf', () => {
 it('cuts the first and last sentences', () => {
   expect(firstSentence('Перше речення. Друге?')).toBe('Перше речення.');
   expect(lastSentence('Перше. Друге?\n\nТретє!')).toBe('Третє!');
+});
+
+describe('retellsNarrator', () => {
+  it.each<[string, boolean]>([
+    ['Репетиторка розповіла: учень займається пів року, і мама попросила перенести оплату.', true],
+    ['«Я спитала, що він проходив у школі, а він мовчав»\nВикладачка англійської розповіла про перше заняття.', true],
+    ['Пише власниця школи: викладач просить відпустку посеред семестру.', true],
+    ['Учень утретє забув домашнє. Ви проводите урок за планом чи розбираєте домашнє разом?', false],
+    ['Мама учениці пише в чат о пів на дванадцяту.', false],
+  ])('detects a narrator in %s', (text, expected) => {
+    expect(retellsNarrator(text)).toBe(expected);
+  });
 });

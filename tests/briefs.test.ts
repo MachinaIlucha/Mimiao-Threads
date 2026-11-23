@@ -56,11 +56,12 @@ describe('buildBriefs', () => {
       const briefs = buildBriefs({ day: date, formats: orderFormats(formatMix(10), date), usage });
       const count = <K extends string>(values: K[], key: K) => values.filter(v => v === key).length;
       const openings = briefs.map(b => b.opening), endings = briefs.map(b => b.ending);
-      expect(count(openings, 'retold')).toBeLessThanOrEqual(1);
+      expect(count(openings, 'retold')).toBe(0);
       expect(count(endings, 'agree')).toBeLessThanOrEqual(1);
       expect(count(endings, 'binary')).toBeLessThanOrEqual(4);
       for (const o of new Set(openings)) expect(count(openings, o)).toBeLessThanOrEqual(4);
       briefs.forEach((b, j) => {
+        expect(b.avoidOpenings).toContain('retold');
         if (j > 0) expect(b.opening).not.toBe(briefs[j - 1].opening);
         expect(b.avoidOpenings).not.toContain(b.opening);
         expect(b.avoidEndings).not.toContain(b.ending);

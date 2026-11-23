@@ -59,3 +59,10 @@ export function endingOf(text: string): Ending {
   if (/^чи\s/iu.test(last) || /[^,\s]\s+чи\s/iu.test(last)) return 'binary';
   return 'question';
 }
+
+/** True when one of the first three sentences names a teller together with a telling verb, as in
+ * «Викладачка англійської розповіла про перше заняття». Stories must not invent a narrator (owner, 2026-11-23). */
+export function retellsNarrator(text: string): boolean {
+  const sentences = text.replace(/\r\n?/g, '\n').split(/(?<=[.!?…])\s+|\n+/u).map(s => s.trim()).filter(Boolean).slice(0, 3);
+  return sentences.some(sentence => TELLER.test(sentence) && TELL.test(sentence));
+}

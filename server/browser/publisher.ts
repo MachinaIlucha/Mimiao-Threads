@@ -1,12 +1,13 @@
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
-import type { Page } from 'playwright';
+import type { Page, Locator } from 'playwright';
 import type { Post } from '../../shared/types.js';
 import { config } from '../config.js';
 import { sql,one } from '../db.js';
 import { AppError } from '../errors.js';
 import { withBrowser,assertOwnAccount,setBrowserStatus } from './session.js';
 import { threadsProfile,threadsUsername,postUrl,matchingPublication,type BrowserPostEvidence } from './evidence.js';
+import { topicFor, isValidTopic } from '../domain/topics.js';
 import { waitForPublication } from './confirmation.js';
 
 // Read only rendered DOM. No private endpoints, intercepted tokens or undocumented APIs.
@@ -58,7 +59,27 @@ export async function openOwnProfile(page:Page){
  // This established account has posts. Do not mistake a loading feed for an empty baseline.
  await page.locator('a[href*="/@mimiao.crm/post/"] time[datetime]').first().waitFor({timeout:30000});
 }
-export async function publishInBrowser(post:Post,beforeSend:(baseline:string[],sentAt:string)=>Promise<void>){
+/** Best effort: picks the topic in the composer. A post without a topic still goes out, so every failure clears the
+ * field and returns false. Uses only calls the Camoufox bridge supports: locator, first, count, fill, waitFor, click, evaluate. */
+export async function chooseTopic(page:Page,dialog:Locator,topic:string):Promise<boolean>{
+ if(!isValidTopic(topic))return false;
+ const field=dialog.locator('input[type="search"]');
+ try{
+  if(await field.count()!==1)return false;
+  await field.fill(topic);
+  const option=page.getByRole('option',{name:topic,exact:true}).first();
+  await option.waitFor({timeout:8000});
+  await option.click({timeout:5000});
+  const chosen=await page.evaluate(()=>{
+   const input=document.querySelector<HTMLInputElement>('[role="dialog"] input[type="search"]');
+   return {value:input?.value??'',open:!!document.querySelector('[role="listbox"]')};
+  });
+  if(chosen.value.trim()===topic&&!chosen.open)return true;
+ }catch{ /* clear below and publish without a topic */ }
+ try{if(await field.count()===1)await field.fill('');}catch{ /* the post still goes out */ }
+ return false;
+}
+export async function publishInBrowser(post:Post,beforeSend:(baseline:string[],sentAt:string)=>Promise<void>):Promise<BrowserPostEvidence&{topic?:string|null}>{
  const files=await attachments(post.media_ids);
  return withBrowser(async page=>{
   await openOwnProfile(page);
@@ -71,6 +92,7 @@ export async function publishInBrowser(post:Post,beforeSend:(baseline:string[],s
   const dialog=page.getByRole('dialog');
   await dialog.waitFor();
   await dialog.getByText(threadsUsername,{exact:true}).waitFor();
+  const topic=topicFor(post),topicChosen=await chooseTopic(page,dialog,topic);
   const editor=dialog.getByRole('textbox');
   if(await editor.count()!==1)throw new AppError(409,'В редакторе несколько частей треда. Нужна ручная проверка.');
   await editor.fill(post.text);
@@ -94,7 +116,7 @@ export async function publishInBrowser(post:Post,beforeSend:(baseline:string[],s
   await openOwnProfile(page);
   const match=await waitForPublication(()=>readProfilePosts(page),post.text,baseline,sentAt,files.length);
   if(!match)throw new AppError(409,'Отправка выполнена, но результат ещё не подтверждён. Повторная отправка заблокирована.');
-  return match;
+  return {...match,topic:topicChosen?topic:null};
  });
 }
 export async function reconcileBrowser(post:Post,baseline:string[]|null,sentAt:string|null){
