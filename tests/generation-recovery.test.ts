@@ -107,13 +107,24 @@ it('fails instead of saving less than half', async () => {
   expect(vi.mocked(rows).mock.calls.map(([query]) => sqlOf(query)).some(q => q.sql.includes("status='failed'") && q.params.includes(1))).toBe(true);
 });
 
-it('never saves a partial plan over existing posts', async () => {
+it('saves a partial regeneration that keeps at least as many posts as it replaces', async () => {
   vi.mocked(settings).mockResolvedValue({ ...defaults, dailyCount: 4 });
-  vi.mocked(editableDayPosts).mockResolvedValueOnce([{ id: 'p1', text: 'Старий пост', status: 'draft' }]);
+  const old = [{ id: 'p1', text: 'Старий пост', status: 'draft' }];
+  vi.mocked(editableDayPosts).mockResolvedValueOnce(old);
+  blocked = new Set([3]);
+  expect(await prepareDay('2026-11-02', { regenerate: true, manual: true })).toMatchObject({ count: 3, requested: 4, partial: true });
+  expect(writeDayPlan).toHaveBeenCalledOnce();
+  expect(vi.mocked(writeDayPlan).mock.calls[0][4]).toEqual(old);
+  expect(vi.mocked(writeDayPlan).mock.calls[0][5]).toBe(true);
+  expect(occupiedDayTimes).toHaveBeenCalledWith(rows, '2026-11-02', ['p1']);
+});
+
+it('never shrinks a day when regenerating', async () => {
+  vi.mocked(settings).mockResolvedValue({ ...defaults, dailyCount: 4 });
+  vi.mocked(editableDayPosts).mockResolvedValueOnce(['p1', 'p2', 'p3', 'p4'].map(id => ({ id, text: 'Старий пост', status: 'scheduled' })));
   blocked = new Set([3]);
   await expect(prepareDay('2026-11-02', { regenerate: true, manual: true })).rejects.toMatchObject({ code: 'GENERATION_INVALID' });
   expect(writeDayPlan).not.toHaveBeenCalled();
-  expect(occupiedDayTimes).toHaveBeenCalledWith(rows, '2026-11-02', ['p1']);
 });
 
 it('touches the claimed plan after every writer call', async () => {

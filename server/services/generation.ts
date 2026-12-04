@@ -57,7 +57,8 @@ export async function prepareDay(day=tomorrow(),options:{regenerate?:boolean;man
   const touch=async()=>{await rows(sql`UPDATE daily_plans SET updated_at=now() WHERE day=${day}::date AND status='generating' AND attempts=${attempts}`);};
   const result=await writeBriefs(briefs,{day,settings:s,history,evidence,examples,deadline:Date.now()+PREPARE_DEADLINE_MS,onProgress:touch});
   const approved=result.posts,partial=approved.length<count,failure=result.failures.join('; ').slice(0,3500);
-  if(partial&&(replacing.length>0||approved.length<Math.ceil(count/2)))throw new AppError(502,`Подготовлено ${approved.length} из ${count}. ${failure}`.trim(),'GENERATION_INVALID');
+  // A partial result is saved only when it keeps at least half the request and, on regeneration, at least as many posts as it archives; the hourly top-up fills the rest.
+  if(partial&&(approved.length<replacing.length||approved.length<Math.ceil(count/2)))throw new AppError(502,`Подготовлено ${approved.length} из ${count}. ${failure}`.trim(),'GENERATION_INVALID');
   await writeDayPlan(day,approved.map(toCandidate),[],null,replacing,!!options.regenerate,[],minIntervalMinutes,attempts);
   if(partial)await event('generation','warning',`План на ${day}: подготовлено ${approved.length} из ${count}. ${failure}`.slice(0,4000),{day,count:approved.length,requested:count});
   await heartbeat('generation');await event('generation','success',`План на ${day} подготовлен`,{day,count:approved.length,replaced:replacing.length});
