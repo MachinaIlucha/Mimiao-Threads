@@ -20,6 +20,54 @@ export function threadLayoutErrors(text: string): string[] {
 }
 
 const codepoints = (text: string) => Array.from(text).length;
+const sentenceSegmenter = new Intl.Segmenter('uk', { granularity: 'sentence' });
+const PARAGRAPH_FROM = 160, PARAGRAPH_MAX = 220, PARAGRAPHS_MAX = 4;
+
+/** Packs sentences into `parts` paragraphs of similar length, never longer than the paragraph limit when a break is possible. */
+function packSentences(sentences: readonly string[], parts: number): string[] {
+  const target = codepoints(sentences.join(' ')) / parts;
+  const out: string[] = [];
+  let current = '';
+  for (const sentence of sentences) {
+    const joined = current ? `${current} ${sentence}` : sentence;
+    const overshoot = codepoints(joined) - target, undershoot = target - codepoints(current);
+    if (current && (codepoints(joined) > PARAGRAPH_MAX || (out.length < parts - 1 && overshoot > undershoot))) {
+      out.push(current);
+      current = sentence;
+    } else current = joined;
+  }
+  if (current) out.push(current);
+  return out;
+}
+
+function splitParagraph(paragraph: string, minParts: number): string[] {
+  const sentences = Array.from(sentenceSegmenter.segment(paragraph), s => s.segment.trim()).filter(Boolean);
+  if (sentences.length < 2) return [paragraph];
+  return packSentences(sentences, Math.min(sentences.length, Math.max(minParts, Math.ceil(codepoints(paragraph) / PARAGRAPH_MAX))));
+}
+
+/**
+ * Mechanical layout for writer output, applied before validation: single line breaks become blank-line
+ * paragraph breaks, a long single block or an over-long paragraph is split at sentence ends, and surplus
+ * short paragraphs are merged down to four. Words and their order never change; what cannot be fixed
+ * this way (one sentence over the limit) is left for postLayoutErrors to reject.
+ */
+export function autoParagraphs(text: string): string {
+  const normalized = text.replace(/\r\n?/g, '\n').trim();
+  let paragraphs = normalized.split(/[\t ]*\n[\t \n]*/).map(p => p.trim()).filter(Boolean);
+  if (paragraphs.length === 1 && codepoints(normalized) >= PARAGRAPH_FROM) paragraphs = splitParagraph(paragraphs[0], 2);
+  else paragraphs = paragraphs.flatMap(p => (codepoints(p) > PARAGRAPH_MAX ? splitParagraph(p, 2) : [p]));
+  while (paragraphs.length > PARAGRAPHS_MAX) {
+    let best = -1;
+    for (let i = 0; i < paragraphs.length - 1; i++) {
+      const size = codepoints(paragraphs[i]) + 1 + codepoints(paragraphs[i + 1]);
+      if (size <= PARAGRAPH_MAX && (best < 0 || size < codepoints(paragraphs[best]) + 1 + codepoints(paragraphs[best + 1]))) best = i;
+    }
+    if (best < 0) break;
+    paragraphs.splice(best, 2, `${paragraphs[best]} ${paragraphs[best + 1]}`);
+  }
+  return paragraphs.join('\n\n');
+}
 
 /** Layout rules for a published post written by the post writer (not for replies). */
 export function postLayoutErrors(text: string): string[] {

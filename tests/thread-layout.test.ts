@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {countEmojis,postLayoutErrors,threadLayoutErrors,threadBatchLayoutErrors} from '../server/domain/thread-layout';
+import {autoParagraphs,countEmojis,postLayoutErrors,threadLayoutErrors,threadBatchLayoutErrors} from '../server/domain/thread-layout';
 it('allows one complete paragraph and variable paragraph counts',()=>{
  expect(threadLayoutErrors('ї'.repeat(400))).toEqual([]);
  expect(threadLayoutErrors(Array(6).fill('Коротка думка.').join('\n\n'))).toEqual([]);
@@ -16,4 +16,36 @@ describe('postLayoutErrors',()=>{
  it('rejects a leading emoji',()=>expect(postLayoutErrors('😅 Учень переніс урок.')).toContain('Не начинайте пост с эмодзи.'));
  it('allows at most four paragraphs',()=>expect(postLayoutErrors(Array(5).fill('Коротка думка.').join('\n\n')+' 🙂')).toContain('Сократите текст до четырёх абзацев максимум.'));
  it('limits paragraph length',()=>expect(postLayoutErrors('ї'.repeat(221)+'\n\nКоротко 🙂')).toContain('Разделите длинный абзац: максимум 220 знаков в каждом.'));
+});
+describe('autoParagraphs',()=>{
+ const words=(text:string)=>text.replace(/\s+/g,' ').trim();
+ const story='Мама семикласника пише о 23:10 і просить перенести англійську на понеділок. Ви відповідаєте зранку, а вона вже домовилась з іншим репетитором. Наступного разу ви ставите години відповіді в описі профілю. Батьки бачать їх ще до першого повідомлення 🙂 Чи пишете ви години відповіді у профілі?';
+ it('splits a long single block at sentence ends without changing words',()=>{
+  const out=autoParagraphs(story);
+  expect(out.split('\n\n').length).toBeGreaterThanOrEqual(2);
+  expect(words(out)).toBe(words(story));
+  expect(postLayoutErrors(out)).toEqual([]);
+ });
+ it('turns single line breaks into paragraphs',()=>expect(autoParagraphs('Перша думка.\nДруга думка 🙂')).toBe('Перша думка.\n\nДруга думка 🙂'));
+ it('keeps a short single paragraph and existing paragraphs as they are',()=>{
+  expect(autoParagraphs('  Коротка думка 🙂  ')).toBe('Коротка думка 🙂');
+  expect(autoParagraphs('Перша думка.\n\n\nДруга думка 🙂')).toBe('Перша думка.\n\nДруга думка 🙂');
+ });
+ it('splits only the paragraph that is too long',()=>{
+  const long='Перше речення про перенос уроку, яке триває досить довго, щоб заповнити рядок. '.repeat(3).trim();
+  const out=autoParagraphs(`${long}\n\nКоротко 🙂`);
+  expect(out.endsWith('\n\nКоротко 🙂')).toBe(true);
+  expect(out.split('\n\n').every(p=>[...p].length<=220)).toBe(true);
+  expect(words(out)).toBe(words(`${long} Коротко 🙂`));
+ });
+ it('merges surplus short lines down to four paragraphs',()=>{
+  const out=autoParagraphs(['Один.','Два.','Три.','Чотири.','Пʼять 🙂'].join('\n'));
+  expect(out.split('\n\n')).toHaveLength(4);
+  expect(words(out)).toBe('Один. Два. Три. Чотири. Пʼять 🙂');
+ });
+ it('leaves an unsplittable sentence for validation to reject',()=>{
+  const sentence='ї'.repeat(230)+' 🙂';
+  expect(autoParagraphs(sentence)).toBe(sentence);
+  expect(postLayoutErrors(autoParagraphs(sentence)).length).toBeGreaterThan(0);
+ });
 });

@@ -10,7 +10,7 @@ import { themeByKey, legacyThemeOf } from '../domain/themes.js';
 import { openingOf, endingOf, firstSentence, OPENING_RULES, ENDING_RULES } from '../domain/patterns.js';
 import { checkText, similarity } from '../domain/editorial.js';
 import { postTextErrors } from '../domain/client-voice.js';
-import { postLayoutErrors } from '../domain/thread-layout.js';
+import { autoParagraphs, postLayoutErrors } from '../domain/thread-layout.js';
 import { isProductCta, mentionsProduct } from '../domain/product-cta.js';
 import { examplesFor } from '../domain/examples.js';
 import { ZONE } from '../domain/schedule.js';
@@ -205,7 +205,7 @@ export async function writeBriefs(briefs: readonly Brief[], ctx: WriterContext):
       providerFailures = 0;
       const valid: Variant[] = [], problems: string[] = [];
       out.variants.forEach((variant, i) => {
-        const text = variant.text.trim(), id: 'A' | 'B' = i === 0 ? 'A' : 'B';
+        const text = autoParagraphs(variant.text), id: 'A' | 'B' = i === 0 ? 'A' : 'B';
         const errors = variantErrors(text, brief, ctx.settings, historyTexts, invitation);
         if (errors.length) problems.push(`${id}: ${errors.join('; ')}`); else valid.push({ id, text });
       });
