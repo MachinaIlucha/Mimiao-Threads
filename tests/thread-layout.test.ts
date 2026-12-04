@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {autoParagraphs,countEmojis,postLayoutErrors,threadLayoutErrors,threadBatchLayoutErrors} from '../server/domain/thread-layout';
+import {autoParagraphs,countEmojis,decorFree,postLayoutErrors,threadLayoutErrors,threadBatchLayoutErrors} from '../server/domain/thread-layout';
 it('allows one complete paragraph and variable paragraph counts',()=>{
  expect(threadLayoutErrors('ї'.repeat(400))).toEqual([]);
  expect(threadLayoutErrors(Array(6).fill('Коротка думка.').join('\n\n'))).toEqual([]);
@@ -48,4 +48,9 @@ describe('autoParagraphs',()=>{
   expect(autoParagraphs(sentence)).toBe(sentence);
   expect(postLayoutErrors(autoParagraphs(sentence)).length).toBeGreaterThan(0);
  });
+});
+
+describe('decorFree',()=>{
+ it('ignores emoji and layout',()=>expect(decorFree('Учень переніс урок 😅\n\nЩо робите? 👩🏽‍🏫')).toBe(decorFree('Учень переніс урок Що робите?')));
+ it('notices a changed word',()=>expect(decorFree('Учень переніс урок 😅')).not.toBe(decorFree('Учень скасував урок')));
 });

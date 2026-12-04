@@ -5,6 +5,11 @@ export function countEmojis(text: string): number {
   return Array.from(segmenter.segment(text)).filter(({ segment }) => emoji.test(segment)).length;
 }
 
+/** The text with every emoji grapheme and all whitespace removed: equal results mean only emoji and layout differ. */
+export function decorFree(text: string): string {
+  return Array.from(segmenter.segment(text)).filter(({ segment }) => !emoji.test(segment)).map(({ segment }) => segment).join('').replace(/[\s\u200d\ufe0f]+/gu, '');
+}
+
 export function threadBatchLayoutErrors(posts: readonly { text: string; alternative: string }[]): string[] {
   return [];
 }
