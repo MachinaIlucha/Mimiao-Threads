@@ -90,10 +90,10 @@ it.each(['research', 'weekly-review'])('preserves internal %s language and punct
 });
 
 
-it.each(['daily-plan','variant','evergreen'])('accepts evidence-based prose in short paragraphs with an emoji and without a compulsory address: %s',kind=>{
- const text='Я допомагаю школам почати з однієї групи.\n\n'+ 'Перевірте облік після проведеного заняття. '.repeat(4)+'🙂';
+it.each(['daily-plan','variant','evergreen'])('accepts evidence-based prose without a compulsory address or paragraphs: %s',kind=>{
+ const text='Я допомагаю школам почати з однієї групи. '+ 'Перевірте облік після проведеного заняття. '.repeat(4);
  const post={text,alternative:text};expect(clientVoiceErrors(kind,kind==='daily-plan'?{posts:[post]}:post)).toEqual([]);
  expect(clientVoiceInstruction(kind)).not.toContain('каждый публичный text и alternative');
 });
-it('requires emoji in most of a batch',()=>{const posts=Array.from({length:5},()=>({text:'Перевірте облік.',alternative:'Почніть з однієї групи.'}));expect(clientVoiceErrors('daily-plan',{posts})).toHaveLength(2);expect(clientVoiceErrors('daily-plan',{posts:posts.map(()=>({text:'Перевірте облік 🙂',alternative:'Почніть з однієї групи 📚'}))})).toEqual([]);});
+it('does not require emoji in a batch',()=>{const posts=Array.from({length:5},()=>({text:'Перевірте облік.',alternative:'Почніть з однієї групи.'}));expect(clientVoiceErrors('daily-plan',{posts})).toEqual([]);});
 it('still reports literal newline escapes at the correct field',()=>{expect(clientVoiceErrors('daily-plan',{posts:[{text:'Перевірте облік.',alternative:'Перша думка.\\nДруга думка.'}]}).join(' ')).toContain('posts[0].alternative');});

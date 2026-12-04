@@ -1,4 +1,4 @@
-import { Monitor,CheckCircle2,AlertCircle,RefreshCw,Type } from 'lucide-react';
+import { Monitor,CheckCircle2,AlertCircle,RefreshCw } from 'lucide-react';
 import { time,useAction } from '../api';
 import { ErrorMessage } from '../components';
 export function BrowserConnection({state}:{state:any}){
@@ -10,8 +10,6 @@ export function BrowserConnection({state}:{state:any}){
   <p className="hint">{state?.message||'Worker откроет отдельный браузер для @mimiao.crm.'}</p>
   {state?.checked_at&&<p className="hint">Проверено: {time(state.checked_at)}</p>}
   <button disabled={action.isPending} onClick={()=>action.mutate({path:'/jobs/browser-check'})}><RefreshCw size={15}/>Проверить вход</button>
-  <button disabled={action.isPending} onClick={()=>action.mutate({path:'/jobs/browser-composer-check'})}><Type size={15}/>Проверить ввод текста</button>
-  <p className="hint">Проверка ввода печатает пример с абзацами и эмодзи в окне нового поста и в окне ответа, затем закрывает их без публикации. Результат появится в журнале операций.</p>
   <ErrorMessage error={action.error}/>
   <p className="hint">Тексты и фотографии публикуются по расписанию. После входа проверьте состояние и снимите общую паузу. Ошибка отдельного поста не останавливает очередь; неизвестный результат проверяется без повторной отправки.</p>
   <details><summary>Войти в браузер сервера</summary>
@@ -21,6 +19,6 @@ export function BrowserConnection({state}:{state:any}){
    <p>Откройте <a href="http://127.0.0.1:6080/vnc.html" target="_blank" rel="noreferrer">окно браузера</a>, нажмите Connect и введите пароль удалённого окна. Войдите в @mimiao.crm, затем нажмите «Проверить вход» здесь.</p>
    <p className="hint">Пароль окна хранится отдельно на VPS. Пароль Threads и коды вводятся только на странице Threads. Сессия сохраняется после перезапуска.</p>
   </details>
-  <p className="hint">Просмотры, посещения профиля и подписки постов собираются из видимой статистики Threads без API. Импорт истории требует API, комментарии под свежими постами собираются через браузер каждые 15 минут. Недоступные показатели остаются пустыми. Изменения интерфейса Threads могут потребовать обновления бота.</p>
+  <p className="hint">Просмотры, посещения профиля и подписки постов собираются из видимой статистики Threads без API. Импорт истории и ответы требуют API. Недоступные показатели остаются пустыми. Изменения интерфейса Threads могут потребовать обновления бота.</p>
  </section>;
 }

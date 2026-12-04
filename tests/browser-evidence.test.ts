@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {matchingPublication,postUrl,composerTextMatches,type BrowserPostEvidence} from '../server/browser/evidence';
+import {matchingPublication,postUrl,type BrowserPostEvidence} from '../server/browser/evidence';
 const sentAt='2026-10-20T14:00:00Z';
 const post:BrowserPostEvidence={url:'https://www.threads.com/@mimiao.crm/post/Abc123',text:'Тест\nтексту',timestamp:'2026-10-20T14:00:10Z',images:2};
 describe('browser publication evidence',()=>{
@@ -16,12 +16,5 @@ describe('browser publication evidence',()=>{
   expect(matchingPublication([{...post,timestamp:'2026-10-20T14:10:00Z'}],post.text,[],sentAt,0)).toBeNull();
   expect(matchingPublication([post,{...post,url:post.url+'other'}],post.text,[],sentAt,2)).toBeNull();
   expect(matchingPublication([post,post],post.text,[],sentAt,2)?.url).toBe(post.url);
- });
- it('tolerates only blank-line runs, CRLF and trailing spaces in composer text',()=>{
-  expect(composerTextMatches('А\n\n\nБ','А\n\nБ')).toBe(true);
-  expect(composerTextMatches('А \r\n\r\nБ','А\n\nБ')).toBe(true);
-  expect(composerTextMatches('А\nБ','А\n\nБ')).toBe(false);
-  expect(composerTextMatches('А Б','А\n\nБ')).toBe(false);
-  expect(composerTextMatches('АБ','А Б')).toBe(false);
  });
 });

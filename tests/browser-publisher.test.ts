@@ -3,7 +3,7 @@ import type {Post} from '../shared/types';
 const fake=vi.hoisted(()=>({
  editor:{count:vi.fn(),fill:vi.fn(),innerText:vi.fn()},
  send:{isEnabled:vi.fn(),click:vi.fn()},
- upload:{setInputFiles:vi.fn()},cancel:{click:vi.fn()},wait:vi.fn(),open:vi.fn(),
+ upload:{setInputFiles:vi.fn()},wait:vi.fn(),open:vi.fn(),
  evaluate:vi.fn(),preview:vi.fn(),identity:vi.fn(),one:vi.fn(),stat:vi.fn()
 }));
 vi.mock('../server/db',()=>({sql:vi.fn(),one:fake.one}));
@@ -11,15 +11,15 @@ vi.mock('node:fs/promises',()=>({stat:fake.stat}));
 vi.mock('../server/browser/session',()=>({
  assertOwnAccount:fake.identity,setBrowserStatus:vi.fn(),
  withBrowser:async(fn:any)=>fn({
-  goto:async()=>{},evaluate:fake.evaluate,waitForFunction:fake.preview,
+  goto:vi.fn(),evaluate:fake.evaluate,waitForFunction:fake.preview,
   locator:()=>({evaluateAll:async()=>[],first:()=>({waitFor:fake.wait})}),
   getByRole:(role:string,options?:{name:RegExp})=>role==='dialog'?{
-   waitFor:fake.wait,getByText:()=>({waitFor:fake.wait,first:()=>({waitFor:fake.wait})}),locator:()=>fake.upload,
-   getByRole:(r:string,o?:{name:RegExp})=>r==='textbox'?fake.editor:o?.name.source.includes('Cancel')?fake.cancel:fake.send
-  }:options?.name.source.includes('New thread')?{click:fake.open}:options?.name.source.includes('Discard')?{first:()=>({click:async()=>{}})}:{waitFor:fake.wait}
+   waitFor:fake.wait,getByText:()=>({waitFor:fake.wait}),locator:()=>fake.upload,
+   getByRole:(r:string)=>r==='textbox'?fake.editor:fake.send
+  }:options?.name.source.includes('New thread')?{click:fake.open}:{waitFor:fake.wait}
  })
 }));
-import {publishInBrowser,composerDryRun,COMPOSER_SAMPLE} from '../server/browser/publisher';
+import {publishInBrowser} from '../server/browser/publisher';
 const post={text:'Текст для перевірки',media_ids:[]} as unknown as Post;
 afterEach(()=>vi.useRealTimers());
 beforeEach(()=>{
@@ -68,27 +68,5 @@ describe('browser composer preflight and sending boundary',()=>{
  it('does not click if pause or durable persistence blocks the boundary',async()=>{
   await expect(publishInBrowser(post,async()=>{throw new Error('paused');})).rejects.toThrow('paused');
   expect(fake.send.click).not.toHaveBeenCalled();
- });
-});
-describe('composer dry run and text tolerance',()=>{
- it('composer dry run types, reads back and discards without ever clicking Post',async()=>{
-  fake.editor.innerText.mockResolvedValue(COMPOSER_SAMPLE);fake.cancel.click.mockResolvedValue(undefined);
-  expect(await composerDryRun()).toEqual({ok:true,typed:COMPOSER_SAMPLE});
-  expect(fake.editor.fill).toHaveBeenCalledWith(COMPOSER_SAMPLE);
-  expect(fake.send.click).not.toHaveBeenCalled();expect(fake.cancel.click).toHaveBeenCalledOnce();
- });
- it('composer dry run reports lost paragraphs and still discards',async()=>{
-  fake.editor.innerText.mockResolvedValue(COMPOSER_SAMPLE.replace(/\n+/g,' '));fake.cancel.click.mockResolvedValue(undefined);
-  expect((await composerDryRun()).ok).toBe(false);
-  expect(fake.send.click).not.toHaveBeenCalled();expect(fake.cancel.click).toHaveBeenCalledOnce();
- });
- it('publishing accepts blank-line differences from the rich editor',async()=>{
-  vi.useFakeTimers();
-  const text='Перший абзац.\n\nДругий абзац.';
-  fake.editor.innerText.mockResolvedValue('Перший абзац.\n\n\nДругий абзац.');
-  const before=vi.fn(async()=>{});
-  const assertion=expect(publishInBrowser({...post,text},before)).rejects.toThrow('результат');
-  await vi.runAllTimersAsync();await assertion;
-  expect(before).toHaveBeenCalledOnce();
  });
 });

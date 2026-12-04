@@ -25,6 +25,3 @@ export function matchingPublication(items:BrowserPostEvidence[],text:string,base
  }
  return matches.size===1?[...matches.values()][0]:null;
 }
-/** Composer text for comparison. Tolerates only CRLF, trailing spaces before a line break and runs of blank lines. */
-export function composerText(text:string){return text.replace(/\r\n?/g,'\n').replace(/[ \t]+\n/g,'\n').replace(/\n{3,}/g,'\n\n').trim();}
-export function composerTextMatches(actual:string,expected:string){return composerText(actual)===composerText(expected);}

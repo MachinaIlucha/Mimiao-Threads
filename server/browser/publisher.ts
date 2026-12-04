@@ -6,10 +6,8 @@ import { config } from '../config.js';
 import { sql,one } from '../db.js';
 import { AppError } from '../errors.js';
 import { withBrowser,assertOwnAccount,setBrowserStatus } from './session.js';
-import { threadsProfile,threadsUsername,postUrl,matchingPublication,composerTextMatches,type BrowserPostEvidence } from './evidence.js';
+import { threadsProfile,threadsUsername,postUrl,matchingPublication,type BrowserPostEvidence } from './evidence.js';
 import { waitForPublication } from './confirmation.js';
-import { event } from '../services/state.js';
-const newThreadButton=/^New thread$|^Новая ветка$|^Новий допис$/;
 
 // Read only rendered DOM. No private endpoints, intercepted tokens or undocumented APIs.
 export async function readProfilePosts(page:Page):Promise<BrowserPostEvidence[]>{
@@ -69,7 +67,7 @@ export async function publishInBrowser(post:Post,beforeSend:(baseline:string[],s
   // Capture every visible permalink, including cards whose text structure has changed.
   const baseline=(await page.locator('a[href*="/@mimiao.crm/post/"]').evaluateAll(els=>els.map(e=>(e as HTMLAnchorElement).href))).map(postUrl).filter((x):x is string=>!!x);
   if(before.some(p=>p.text.replace(/\s+/gu,' ').trim()===post.text.replace(/\s+/gu,' ').trim()))throw new AppError(409,'Такой текст уже виден в профиле. Проверьте, не опубликован ли пост вручную.');
-  await page.getByRole('button',{name:newThreadButton}).click();
+  await page.getByRole('button',{name:/^New thread$|^Новая ветка$|^Новий допис$/}).click();
   const dialog=page.getByRole('dialog');
   await dialog.waitFor();
   await dialog.getByText(threadsUsername,{exact:true}).waitFor();
@@ -85,7 +83,7 @@ export async function publishInBrowser(post:Post,beforeSend:(baseline:string[],s
     return images.length===count&&images.every(i=>i.complete&&i.naturalWidth>0)&&!d.querySelector('[role="progressbar"]');
    },{count:files.length},{timeout:60000});
   }
-  if(!composerTextMatches(await editor.innerText(),post.text))throw new AppError(409,'Текст в браузере не совпадает с постом');
+  if((await editor.innerText()).replace(/\r\n/g,'\n').trim()!==post.text.replace(/\r\n/g,'\n').trim())throw new AppError(409,'Текст в браузере не совпадает с постом');
   await assertOwnAccount(page);
   const send=dialog.getByRole('button',{name:/^Post$|^Опубликовать$|^Опублікувати$/});
   if(!await send.isEnabled())throw new AppError(409,'Threads пока не разрешает отправку поста');
@@ -131,35 +129,4 @@ export async function reconcileBrowserBatch(attempts:{post:Post;baseline:string[
 }
 export async function browserPublishError(){
  await setBrowserStatus('attention','Операция остановлена. Проверьте журнал и браузер сервера; повторная отправка неизвестного результата запрещена.');
-}
-export const COMPOSER_SAMPLE='Репетиторка розповіла: учень знову переніс урок за годину 😅\n\nЦе перевірка введення тексту.\n\nЦей текст не публікується.';
-export async function discardComposer(page:Page){
- // Never matches Post: only Cancel and the discard confirmation are clicked.
- await page.getByRole('dialog').getByRole('button',{name:/^Cancel$|^Отмена$|^Скасувати$/}).click({timeout:5000}).catch(()=>{});
- await page.getByRole('button',{name:/^Discard$|^Don['’]t save$|^Удалить$|^Не сохранять$|^Видалити$|^Не зберігати$/}).first().click({timeout:5000}).catch(()=>{});
- await page.goto(threadsProfile,{waitUntil:'domcontentloaded'}).catch(()=>{});
-}
-/** Types text into a new-thread composer, reads it back and discards it. Never clicks Post. */
-export async function composerDryRun(text=COMPOSER_SAMPLE):Promise<{ok:boolean;typed:string}>{
- return withBrowser(async page=>{
-  await openOwnProfile(page);
-  let opened=false;
-  try{
-   await page.getByRole('button',{name:newThreadButton}).click();
-   opened=true;
-   const dialog=page.getByRole('dialog');
-   await dialog.waitFor();
-   await dialog.getByText(threadsUsername,{exact:true}).first().waitFor();
-   const editor=dialog.getByRole('textbox');
-   if(await editor.count()!==1)throw new AppError(409,'В редакторе несколько частей треда. Нужна ручная проверка.');
-   await editor.fill(text);
-   const typed=await editor.innerText();
-   return {ok:composerTextMatches(typed,text),typed};
-  }finally{if(opened)await discardComposer(page);}
- });
-}
-export async function composerCheck(){
- if(config.publishingMode!=='browser'){await event('browser.composer','warning','Проверка ввода доступна только в режиме публикации через браузер.');return;}
- const result=await composerDryRun();
- await event('browser.composer',result.ok?'success':'error',result.ok?'Ввод текста проверен: абзацы и эмодзи сохраняются. Пост не публиковался.':'Ввод текста искажает абзацы или эмодзи. Публикации с оформлением будут блокироваться до исправления.',{typed:result.typed.slice(0,500)});
 }

@@ -2,7 +2,7 @@ import { CLIENT_VOICE } from '../../shared/client-voice.js';
 import { CLIENT_COMMUNICATION_SOURCES } from '../../shared/client-communication-sources.js';
 import { threadBatchLayoutErrors, threadLayoutErrors } from './thread-layout.js';
 
-const publicCopyKinds = new Set(['daily-plan', 'variant', 'evergreen', 'reply', 'comment']);
+const publicCopyKinds = new Set(['daily-plan', 'variant', 'evergreen', 'reply']);
 const audienceCopyKinds = new Set(['daily-plan', 'variant', 'evergreen']);
 
 export function clientVoiceInstruction(kind: string): string {
@@ -25,7 +25,7 @@ export function clientVoiceErrors(kind: string, result: unknown): string[] {
   const value = result as { posts?: { text: string; alternative: string }[]; text?: string; alternative?: string; draft?: string };
   const copy = kind === 'daily-plan'
     ? (value.posts || []).flatMap((p,i) => [{field:`posts[${i}].text`,text:p.text},{field:`posts[${i}].alternative`,text:p.alternative}])
-    : kind === 'reply' || kind === 'comment' ? [{field:'draft',text:value.draft}]
+    : kind === 'reply' ? [{field:'draft',text:value.draft}]
     : [{field:'text',text:value.text},...(typeof value.alternative==='string'?[{field:'alternative',text:value.alternative}]:[])];
   const texts = copy.map(p=>p.text);
   const hasDash = texts.some(text => {
