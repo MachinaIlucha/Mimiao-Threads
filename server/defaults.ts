@@ -1,7 +1,7 @@
 import type { Settings } from '../shared/types.js';
 import { POSTS_PER_DAY, DAYS_PER_WEEK } from '../shared/cadence.js';
 export const defaults: Settings = {
- paused: true, model: 'deepseek-flash', timezone: 'Europe/Kyiv', dailyCount: POSTS_PER_DAY, weeklyCount: DAYS_PER_WEEK, adaptive: false,
+ paused: true, model: 'deepseek-flash', timezone: 'Europe/Kyiv', dailyCount: POSTS_PER_DAY, weeklyCount: DAYS_PER_WEEK, adaptive: false, autoComment: false, commentsPerDay: 5,
  startedAt: new Date().toISOString(), researchEnabled: true,
  replyKeywords: ['репетитори','репетиторка','мої учні','батьки учнів','домашка','на уроці','викладачка','власниця школи','мовна школа','НМТ'],
  keywords: ['CRM для школи','СРМ для школи','власники шкіл','облік оплат','перенесення занять','заміна CRM','Optimate','Voopty'],

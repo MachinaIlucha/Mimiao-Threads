@@ -22,9 +22,21 @@ export function briefSpec(input: any): BriefSpec {
 export function textFor(spec: BriefSpec, n: number, variant: 'A' | 'B'): string {
   const open = OPEN[spec.opening], end = END[spec.ending], limits = FORMAT_LIMITS[spec.format];
   const key = n * 2 + (variant === 'B' ? 1 : 0);
-  let body = '';
-  for (let i = 0; [...(open + body.trim() + end)].length < limits.min; i++) body += FILLERS[(key * 3 + i) % FILLERS.length] + ' ';
-  const text = open + body.trim() + end;
+  const len = (t: string) => [...t].length;
+  const emoji = ' \u{1F642}';
+  const sentences: string[] = [];
+  const build = () => {
+    const paragraphs: string[] = [];
+    let current = open.trimEnd();
+    for (const s of sentences) {
+      if (len(current + ' ' + s) + (paragraphs.length === 0 ? emoji.length : 0) > 220) { paragraphs.push(current); current = s; } else current += ' ' + s;
+    }
+    paragraphs.push(current);
+    paragraphs[0] += emoji;
+    return paragraphs.join('\n\n') + end;
+  };
+  for (let i = 0; len(build()) < limits.min; i++) sentences.push(FILLERS[(key * 3 + i) % FILLERS.length]);
+  const text = build();
   if ([...text].length > limits.max) throw new Error(`Helper text of ${[...text].length} characters exceeds ${limits.max} for ${spec.format}`);
   return text;
 }
