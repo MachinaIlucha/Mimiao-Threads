@@ -9,7 +9,8 @@ vi.mock('../server/providers/http', () => ({ requestJson: vi.fn() }));
 import { generate } from '../server/providers/deepseek';
 import { requestJson } from '../server/providers/http';
 import { rows } from '../server/db';
-import { clientVoiceErrors, clientVoiceInstruction } from '../server/domain/client-voice';
+import { ProviderError } from '../server/errors';
+import { clientVoiceErrors, postTextErrors } from '../server/domain/client-voice';
 import { CLIENT_VOICE } from '../shared/client-voice';
 import { CLIENT_COMMUNICATION_SOURCES } from '../shared/client-communication-sources';
 
@@ -23,9 +24,10 @@ const planFormat=z.object({posts:z.array(z.object({text:z.string(),alternative:z
 it('sends enum and array requirements after the full voice instructions', async () => {
   const plan={posts:[{text:'Вчителі, що допомагає учням?',alternative:'Репетитори, як ви це помічаєте?',category:'teaching',sourceUrls:[]}]};
   respond(plan);
-  await expect(generate('daily-plan','Write Ukrainian prose.',{},planFormat)).resolves.toEqual(plan);
+  await expect(generate('variant','Write Ukrainian prose.',{},planFormat)).resolves.toEqual(plan);
   const body=JSON.parse(vi.mocked(requestJson).mock.calls[0][1]!.body as string);
   const prompt=body.messages[0].content as string;
+  expect(prompt).toContain(CLIENT_VOICE);
   const contract=JSON.parse(prompt.split('\nJSON Schema:\n').at(-1)!);
   expect(contract.properties.posts.items.properties.category.enum).toEqual(['teaching','life','founder','product']);
   expect(contract.properties.posts.items.properties.sourceUrls.type).toBe('array');
@@ -40,25 +42,36 @@ it.each([
   {category:'teaching',sourceUrls:null},
 ])('rejects malformed provider fields instead of silently coercing them: %j', async fields => {
   respond({posts:[{text:'Вчителі, що допомагає учням?',alternative:'Репетитори, як ви це помічаєте?',...fields}]});
-  await expect(generate('daily-plan','Write Ukrainian prose.',{},planFormat)).rejects.toMatchObject({code:'GENERATION_INVALID'});
+  await expect(generate('variant','Write Ukrainian prose.',{},planFormat)).rejects.toMatchObject({code:'GENERATION_INVALID'});
   expect(rows).toHaveBeenCalledOnce();
 });
 
-it.each(['daily-plan', 'variant', 'evergreen', 'reply'])('sends the client voice to DeepSeek for %s', async kind => {
-  respond({ text: 'Вчителі, як ви помічаєте прогрес учнів?', draft: 'Дякую, що поділилися.' });
+it.each(['post-writer', 'variant'])('sends only the Threads voice for %s', async kind => {
+  respond({ text: 'Вчителі, як ви помічаєте прогрес учнів?', draft: 'Дякую.' });
   await generate(kind, 'Return JSON. Apply supplied voice.', { voice: 'Особисте уточнення' }, z.object({ text: z.string(), draft: z.string() }));
+  const body = JSON.parse(vi.mocked(requestJson).mock.calls[0][1]!.body as string);
+  expect(body.messages[0].content).toContain(CLIENT_VOICE);
+  expect(body.messages[0].content).toContain('Голос и правила Mimiao для публикаций в Threads:');
+  for (const source of CLIENT_COMMUNICATION_SOURCES) {
+    expect(body.messages[0].content).not.toContain(source.text);
+  }
+  expect(JSON.parse(body.messages[1].content).voice).toBe('Особисте уточнення');
+});
+
+it('sends the full communication sources only for replies', async () => {
+  respond({ text: 'Вчителі, як ви помічаєте прогрес учнів?', draft: 'Дякую, що поділилися.' });
+  await generate('reply', 'Return JSON. Apply supplied voice.', { voice: 'Особисте уточнення' }, z.object({ text: z.string(), draft: z.string() }));
   const body = JSON.parse(vi.mocked(requestJson).mock.calls[0][1]!.body as string);
   expect(body.messages[0].content).toContain(CLIENT_VOICE);
   for (const source of CLIENT_COMMUNICATION_SOURCES) {
     expect(body.messages[0].content).toContain(source.text);
   }
   expect(body.messages[0].content).toContain('Плейбук является справочником общения, а не актуальным каталогом');
-  expect(JSON.parse(body.messages[1].content).voice).toBe('Особисте уточнення');
 });
 
-it('rejects a dash in the alternative before returning a daily plan and records the failed check', async () => {
-  respond({ posts: [{ text: 'Вчителі, що допомагає учням?', alternative: 'Репетитори, увага — це важливо.' }] });
-  await expect(generate('daily-plan', 'Return JSON.', {}, z.object({ posts: z.array(z.object({ text: z.string(), alternative: z.string() })) })))
+it('rejects a dash in a variant alternative and records the failed check', async () => {
+  respond({ text: 'Вчителі, що допомагає учням?', alternative: 'Репетитори, увага — це важливо.' });
+  await expect(generate('variant', 'Return JSON.', {}, z.object({ text: z.string(), alternative: z.string() })))
     .rejects.toMatchObject({ code: 'GENERATION_STYLE_INVALID' });
   expect(rows).toHaveBeenCalledOnce();
 });
@@ -70,15 +83,15 @@ it.each(['Урок — це розмова.', 'Урок–це розмова.',
 it('keeps correct Ukrainian word hyphens and URL hyphens', async () => {
   const text = 'Вчителі, будь-який досвід може стати у пригоді. https://example.com/2-3';
   respond({ text });
-  await expect(generate('evergreen', 'Return JSON.', {}, z.object({ text: z.string() }))).resolves.toEqual({ text });
+  await expect(generate('variant', 'Return JSON.', {}, z.object({ text: z.string() }))).resolves.toEqual({ text });
 });
 
 it('checks reply drafts without treating private reasoning or sources as public copy', () => {
   expect(clientVoiceErrors('reply', { draft: 'Дякую — це корисно.' })).not.toHaveLength(0);
-  expect(clientVoiceErrors('daily-plan', { posts: [{ text: 'Вчителі, що допомагає?', alternative: 'Репетитори, як ви це робите?', reason: 'Вопрос — для обсуждения' }] })).toEqual([]);
+  expect(clientVoiceErrors('variant', { text: 'Вчителі, що допомагає?', alternative: 'Репетитори, як ви це робите?', reason: 'Вопрос — для обсуждения' })).toEqual([]);
 });
 
-it.each(['research', 'weekly-review'])('preserves internal %s language and punctuation', async kind => {
+it.each(['research', 'weekly-review', 'post-review'])('preserves internal %s language and punctuation', async kind => {
   respond({ text: 'Вывод — данных недостаточно.' });
   const result = await generate(kind, 'Write explanations in Russian.', {}, z.object({ text: z.string() }));
   expect(result.text).toContain('—');
@@ -90,10 +103,65 @@ it.each(['research', 'weekly-review'])('preserves internal %s language and punct
 });
 
 
-it.each(['daily-plan','variant','evergreen'])('accepts evidence-based prose without a compulsory address or paragraphs: %s',kind=>{
+it.each(['variant'])('accepts evidence-based prose without a compulsory address or paragraphs: %s',kind=>{
  const text='Я допомагаю школам почати з однієї групи. '+ 'Перевірте облік після проведеного заняття. '.repeat(4);
- const post={text,alternative:text};expect(clientVoiceErrors(kind,kind==='daily-plan'?{posts:[post]}:post)).toEqual([]);
- expect(clientVoiceInstruction(kind)).not.toContain('каждый публичный text и alternative');
+ const post={text,alternative:text};expect(clientVoiceErrors(kind,post)).toEqual([]);
+ expect(postTextErrors(text)).toEqual([]);
 });
-it('does not require emoji in a batch',()=>{const posts=Array.from({length:5},()=>({text:'Перевірте облік.',alternative:'Почніть з однієї групи.'}));expect(clientVoiceErrors('daily-plan',{posts})).toEqual([]);});
-it('still reports literal newline escapes at the correct field',()=>{expect(clientVoiceErrors('daily-plan',{posts:[{text:'Перевірте облік.',alternative:'Перша думка.\\nДруга думка.'}]}).join(' ')).toContain('posts[0].alternative');});
+it('does not require emoji in a batch',()=>{for(const text of Array.from({length:5},()=>'Перевірте облік.'))expect(postTextErrors(text)).toEqual([]);});
+it('still reports literal newline escapes at the correct field',()=>{expect(clientVoiceErrors('variant',{text:'Перевірте облік.',alternative:'Перша думка.\\nДруга думка.'}).join(' ')).toContain('alternative:');});
+
+const writerSchema=z.object({variants:z.array(z.object({text:z.string()}))});
+const validWriter={variants:[{text:'Урок — це розмова.'},{text:'Друга думка.'}]};
+const reply=(content:string,finish_reason='stop')=>({choices:[{message:{content},finish_reason}],usage:{}});
+const bodyOf=(call:number)=>JSON.parse(vi.mocked(requestJson).mock.calls[call][1]!.body as string);
+
+it('lets the post writer return dashes for its own per-variant check', async () => {
+  respond(validWriter);
+  await expect(generate('post-writer', 'Return JSON.', {}, writerSchema)).resolves.toEqual(validWriter);
+  expect(requestJson).toHaveBeenCalledOnce();
+});
+
+it('runs the post writer on the reasoning model', async () => {
+  respond(validWriter);
+  await generate('post-writer', 'Return JSON.', {}, writerSchema);
+  const body = bodyOf(0);
+  expect(body).toMatchObject({ model: 'deepseek-v4-pro', thinking: { type: 'enabled' }, max_tokens: 16000 });
+  expect(body).not.toHaveProperty('temperature');
+  expect(vi.mocked(requestJson).mock.calls[0][4]).toBe(180000);
+  expect(vi.mocked(requestJson).mock.calls[0][5]).toBe(2);
+});
+
+it('falls back once without reasoning when the writer returns no JSON', async () => {
+  vi.mocked(requestJson).mockResolvedValueOnce(reply('', 'length')).mockResolvedValueOnce(reply(JSON.stringify(validWriter)));
+  await expect(generate('post-writer', 'Return JSON.', {}, writerSchema)).resolves.toEqual(validWriter);
+  expect(requestJson).toHaveBeenCalledTimes(2);
+  expect(bodyOf(1)).toMatchObject({ thinking: { type: 'disabled' }, temperature: 0.9, max_tokens: 4000 });
+  expect(rows).toHaveBeenCalledTimes(2);
+});
+
+it('falls back once when DeepSeek rejects the reasoning request', async () => {
+  vi.mocked(requestJson).mockRejectedValueOnce(new ProviderError(400, 'deepseek.generate')).mockResolvedValueOnce(reply(JSON.stringify(validWriter)));
+  await expect(generate('post-writer', 'Return JSON.', {}, writerSchema)).resolves.toEqual(validWriter);
+  expect(requestJson).toHaveBeenCalledTimes(2);
+});
+
+it('does not fall back on other provider errors', async () => {
+  const failure = new ProviderError(500, 'deepseek.generate');
+  vi.mocked(requestJson).mockRejectedValueOnce(failure);
+  await expect(generate('post-writer', 'Return JSON.', {}, writerSchema)).rejects.toBe(failure);
+  expect(requestJson).toHaveBeenCalledOnce();
+});
+
+it('keeps other kinds on the stored model', async () => {
+  respond({ text: 'Вчителі, як ви це робите?' });
+  await generate('variant', 'Return JSON.', {}, z.object({ text: z.string() }));
+  expect(bodyOf(0)).toMatchObject({ model: 'deepseek-test', thinking: { type: 'disabled' }, temperature: 0.8, max_tokens: 7000 });
+  expect(vi.mocked(requestJson).mock.calls[0][4]).toBe(90000);
+  expect(vi.mocked(requestJson).mock.calls[0][5]).toBe(3);
+  respond({ text: 'Перевірка.' });
+  await generate('post-review', 'Return JSON.', {}, z.object({ text: z.string() }));
+  expect(bodyOf(1)).toMatchObject({ temperature: 0.2, max_tokens: 6000 });
+  expect(vi.mocked(requestJson).mock.calls[1][4]).toBe(120000);
+  expect(vi.mocked(requestJson).mock.calls[1][5]).toBe(2);
+});

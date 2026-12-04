@@ -20,11 +20,8 @@ export function slotsFor(day: string, count=10, rankedHours: number[] = []): str
  const hours = chosen.length===count ? chosen : defaults;
  return hours.sort((a,b)=>a-b).map(h=>DateTime.fromISO(day,{zone:ZONE}).set({hour:Math.floor(h),minute:Math.round((h%1)*60),second:0,millisecond:0}).toUTC().toISO()!);
 }
-export function availableSlotsFor(day:string,count:number,occupied:string[]=[],now=new Date(),rankedHours:number[]=[],minIntervalMinutes:60|90=90):string[] {
+function freeWindow(day:string,occupied:string[],now:Date,minIntervalMinutes:number):{start:number;end:number;free:(timestamp:number)=>boolean} {
  const date=DateTime.fromISO(day,{zone:ZONE}),localNow=DateTime.fromJSDate(now,{zone:ZONE});
- if(![60,90].includes(minIntervalMinutes))throw new AppError(400,'Допустимый интервал: 60 или 90 минут');
- if(!Number.isInteger(count)||count<1||count>10)throw new AppError(400,'Daily count must be 1–10');
- if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||!date.isValid||date.toISODate()!==day||day<localNow.toISODate()!)throw new AppError(400,'Выберите сегодняшний или будущий день');
  const isToday=day===localNow.toISODate();
  const earliest=localNow.plus({minutes:5});
  const rounded=earliest.startOf('minute').plus({minutes:earliest.second||earliest.millisecond?1:0});
@@ -35,6 +32,14 @@ export function availableSlotsFor(day:string,count:number,occupied:string[]=[],n
   return (iso.isValid?iso:DateTime.fromSQL(value,{setZone:true})).toMillis();
  }).filter(Number.isFinite);
  const free=(timestamp:number)=>reserved.every(value=>Math.abs(value-timestamp)>=minIntervalMinutes*60_000);
+ return {start,end,free};
+}
+export function availableSlotsFor(day:string,count:number,occupied:string[]=[],now=new Date(),rankedHours:number[]=[],minIntervalMinutes:60|90=90):string[] {
+ const date=DateTime.fromISO(day,{zone:ZONE}),localNow=DateTime.fromJSDate(now,{zone:ZONE});
+ if(![60,90].includes(minIntervalMinutes))throw new AppError(400,'Допустимый интервал: 60 или 90 минут');
+ if(!Number.isInteger(count)||count<1||count>10)throw new AppError(400,'Daily count must be 1–10');
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||!date.isValid||date.toISODate()!==day||day<localNow.toISODate()!)throw new AppError(400,'Выберите сегодняшний или будущий день');
+ const {start,end,free}=freeWindow(day,occupied,now,minIntervalMinutes);
  {
   const defaults=slotsFor(day,count,rankedHours);
   if(defaults.every(value=>{const timestamp=DateTime.fromISO(value).toMillis();return timestamp>=start&&free(timestamp);}))return defaults;
@@ -46,8 +51,18 @@ export function availableSlotsFor(day:string,count:number,occupied:string[]=[],n
  if(candidates.length<count)throw new AppError(409,`Недостаточно времени для постов с интервалом ${minIntervalMinutes} минут. Уменьшите число постов или выберите завтра.`);
  return Array.from({length:count},(_,i)=>DateTime.fromMillis(candidates[count===1?0:Math.round(i*(candidates.length-1)/(count-1))],{zone:'utc'}).toISO()!);
 }
+/** How many more root posts fit on `day` with `minIntervalMinutes` spacing around `occupied`, never more than 10. */
+export function slotCapacity(day:string,occupied:string[]=[],now=new Date(),minIntervalMinutes:60|90=90):number {
+ if(![60,90].includes(minIntervalMinutes))throw new AppError(400,'Допустимый интервал: 60 или 90 минут');
+ const date=DateTime.fromISO(day,{zone:ZONE}),localNow=DateTime.fromJSDate(now,{zone:ZONE});
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||!date.isValid||date.toISODate()!==day||day<localNow.toISODate()!)throw new AppError(400,'Выберите сегодняшний или будущий день');
+ const {start,end,free}=freeWindow(day,occupied,now,minIntervalMinutes);
+ let count=0,last=Number.NEGATIVE_INFINITY;
+ for(let instant=start;instant<=end&&count<10;instant+=60_000){if(free(instant)&&instant-last>=minIntervalMinutes*60_000){count++;last=instant;}}
+ return count;
+}
 /** Times for up to `count` more root posts on `day`: not before 08:00 or now+5 minutes, not after 23:59 Kyiv.
- * Prefers the regular eight-post grid, otherwise the widest even spacing that fits. Returns fewer than
+ * Prefers the regular daily grid, otherwise the widest even spacing that fits. Returns fewer than
  * `count` only when even ten-minute spacing cannot fit them before midnight. */
 export function quotaSlots(day:string,count:number,occupied:string[]=[],now=new Date()):string[] {
  const date=DateTime.fromISO(day,{zone:ZONE}),localNow=DateTime.fromJSDate(now,{zone:ZONE});

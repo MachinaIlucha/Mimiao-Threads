@@ -22,6 +22,7 @@ import { AppError,ProviderError } from '../server/errors';
 import { config } from '../server/config';
 import { publishInBrowser,reconcileBrowser,reconcileBrowserBatch } from '../server/browser/publisher';
 import { connection } from '../server/providers/threads';
+import { textFor,briefSpec } from './helpers/brief-text';
 const texts=['Що допомагає вам пояснити складну тему простими словами?','Чи є у вас улюблений спосіб почати перше заняття з новою групою?','Як ви домовляєтесь про перенесення уроків без зайвого листування?','Яка маленька перемога учня запам’яталася вам цього тижня?','Що ви змінили б у своєму робочому розкладі, якби починали спочатку?'];
 let app:Awaited<ReturnType<typeof createApp>>;
 beforeAll(async()=>{expect(new URL(config.databaseUrl).pathname).toBe('/studio_test');await migrate();app=await createApp();await app.ready();});
@@ -78,24 +79,27 @@ describe('authenticated API and editor',()=>{
 });
 describe('evidence-led generation',()=>{
  async function source(permission=true,kind='founder'){return (await one(sql`INSERT INTO growth_sources(title,text,kind,hypothesis,confirmed,permission) VALUES('Перший запуск','Допомагаю почати з однієї групи',${kind},'transition',true,${permission}) RETURNING *`))!;}
- function candidate(id:string){return {evidenceId:id,hypothesis:'transition',text:'Почніть з однієї групи. Допоможу перевірити перший робочий сценарій.',alternative:'Можемо разом перевірити роботу однієї групи.',category:'founder',topic:'Допомога на старті',reason:'Гіпотеза переходу',sourceUrls:[],trendId:null,verified:true,concerns:[]};}
- function mock(p:any){vi.mocked(generate).mockImplementation(async kind=>kind==='plan-review'?{blockingIssues:[],suggestions:[]}:{posts:[p]});}
- it('keeps a generated proposal away from a time already assigned to another draft',async()=>{
+ let call=0,blockAll=false,onReview:(()=>Promise<void>)|null=null;
+ const writer=(input:any)=>{const k=call++;const spec=briefSpec(input);return {variants:[{text:textFor(spec,k,'A')},{text:textFor(spec,k,'B')}],topic:`Тема ${k}`,reason:'Причина'};};
+ const editor=(input:any)=>({items:input.items.map((item:any)=>({index:item.index,pick:'A',blocking:blockAll?[{variant:'A',issue:'Повтор'},{variant:'B',issue:'Повтор'}]:[],weak:false,note:'ok'}))});
+ beforeEach(()=>{call=0;blockAll=false;onReview=null;vi.mocked(generate).mockImplementation(async(kind,_instruction,input:any)=>{if(kind==='post-review'){await onReview?.();return editor(input) as any;}return writer(input) as any;});});
+ it('keeps generated proposals away from a time already assigned to another draft',async()=>{
   const owner=await savePost({text:'Owner draft',scheduled_at:'2099-10-20T18:00:00+03:00'});
-  const e=await source();mock(candidate(e.id));await prepareDay('2099-10-20');
-  const generated=await one(sql`SELECT * FROM posts WHERE generated`);
-  expect(generated!.status).toBe('draft');
-  expect(Math.abs(Date.parse(generated!.scheduled_at)-Date.parse(owner.scheduled_at!))).toBeGreaterThanOrEqual(90*60_000);
+  await prepareDay('2099-10-20');
+  const generated=await rows(sql`SELECT * FROM posts WHERE generated`);
+  expect(generated).toHaveLength(5);
+  expect(generated.every(p=>p.status==='draft')).toBe(true);
+  for(const p of generated)expect(Math.abs(Date.parse(p.scheduled_at)-Date.parse(owner.scheduled_at!))).toBeGreaterThanOrEqual(90*60_000);
  });
- it('prepares a sourceless draft when there is no evidence',async()=>{mock({...candidate(randomUUID()),evidenceId:null,hypothesis:null});await prepareDay('2099-10-20');const posts=await rows(sql`SELECT * FROM posts`);expect(posts).toHaveLength(1);expect(posts[0]).toMatchObject({status:'draft',evidence_id:null,hypothesis:null});});
- it('does not use a private customer story without permission',async()=>{await source(false,'customer');mock({...candidate(randomUUID()),evidenceId:null,hypothesis:null});await prepareDay('2099-10-20');const writer=vi.mocked(generate).mock.calls.find(([kind])=>kind==='daily-plan')!;expect((writer[2] as any).evidence).toEqual([]);});
- it('creates a draft with source and hypothesis, never a scheduled post',async()=>{const e=await source();mock(candidate(e.id));await prepareDay('2099-10-20');const p=await one(sql`SELECT * FROM posts`);expect(p).toMatchObject({status:'draft',evidence_id:e.id,hypothesis:'transition'});await publishDue();expect(threads).not.toHaveBeenCalled();});
- it('rejects fabricated evidence and unsupported claims',async()=>{await source();mock({...candidate(randomUUID()),verified:false,concerns:['No evidence']});await expect(prepareDay('2099-10-20')).rejects.toThrow();expect(await rows(sql`SELECT * FROM posts`)).toHaveLength(0);});
- it('preserves existing drafts on failed regeneration',async()=>{const old=await readyPost();const e=await source();mock({...candidate(e.id),verified:false,concerns:['No evidence']});await expect(prepareDay('2099-10-20',{regenerate:true})).rejects.toThrow();expect(await one(sql`SELECT * FROM posts WHERE id=${old.id}::uuid`)).toEqual(old);});
+ it('prepares sourceless drafts when there is no evidence',async()=>{await prepareDay('2099-10-20');const posts=await rows(sql`SELECT * FROM posts WHERE generated`);expect(posts).toHaveLength(5);expect(posts.every(p=>p.evidence_id===null&&p.hypothesis===null)).toBe(true);});
+ it('does not give a private customer story to the product brief',async()=>{await source(false,'customer');await prepareDay('2099-10-20');const writerCall=vi.mocked(generate).mock.calls.find(([kind,,input])=>kind==='post-writer'&&(input as any).brief.format==='product')!;expect((writerCall[2] as any).evidence).toBeNull();expect((await one(sql`SELECT * FROM posts WHERE format='product'`))!.evidence_id).toBeNull();});
+ it('gives the product brief a confirmed source and keeps every post a draft',async()=>{const e=await source();await prepareDay('2099-10-20');expect(await one(sql`SELECT * FROM posts WHERE format='product'`)).toMatchObject({evidence_id:e.id,hypothesis:'transition'});const posts=await rows(sql`SELECT status FROM posts`);expect(posts).toHaveLength(5);expect(posts.every(p=>p.status==='draft')).toBe(true);await publishDue();expect(threads).not.toHaveBeenCalled();});
+ it('saves nothing when the editor blocks every post',async()=>{blockAll=true;await expect(prepareDay('2099-10-20')).rejects.toThrow();expect(await rows(sql`SELECT * FROM posts`)).toHaveLength(0);});
+ it('preserves existing drafts on failed regeneration',async()=>{const old=await readyPost();blockAll=true;await expect(prepareDay('2099-10-20',{regenerate:true})).rejects.toThrow();expect(await one(sql`SELECT * FROM posts WHERE id=${old.id}::uuid`)).toEqual(old);});
  it('refuses replacement when a send is unresolved',async()=>{await source();const old=await readyPost();await rows(sql`UPDATE posts SET status='unknown' WHERE id=${old.id}::uuid`);await expect(prepareDay('2099-10-20',{regenerate:true})).rejects.toMatchObject({statusCode:409});expect(generate).not.toHaveBeenCalled();});
- it('requires an owner scheduling action and rejects revoked sources',async()=>{const e=await source();mock(candidate(e.id));await prepareDay('2099-10-20');const p=(await one(sql`SELECT * FROM posts`))!;const approved=await savePost({...p,scheduled_at:new Date(p.scheduled_at).toISOString(),status:'scheduled'},p.id);expect(approved.status).toBe('scheduled');await rows(sql`UPDATE growth_sources SET confirmed=false WHERE id=${e.id}::uuid`);await rows(sql`UPDATE posts SET scheduled_at=now()-interval '1 minute' WHERE id=${p.id}::uuid`);await publishDue();expect(threads).not.toHaveBeenCalled();expect(await one(sql`SELECT status FROM posts WHERE id=${p.id}::uuid`)).toMatchObject({status:'blocked'});});
- it('does not generate on weekends',async()=>{const day=DateTime.fromISO('2099-10-20').set({weekday:6}).toISODate()!;expect(await prepareDay(day)).toMatchObject({count:0,skipped:true});expect(generate).not.toHaveBeenCalled();});
- it('rejects a source revoked during generation without replacing the queue',async()=>{const e=await source(),old=await readyPost();vi.mocked(generate).mockImplementation(async kind=>{if(kind==='plan-review'){await rows(sql`UPDATE growth_sources SET confirmed=false WHERE id=${e.id}::uuid`);return {blockingIssues:[],suggestions:[]};}return {posts:[candidate(e.id)]};});await expect(prepareDay('2099-10-20',{regenerate:true})).rejects.toThrow();expect(await one(sql`SELECT * FROM posts WHERE id=${old.id}::uuid`)).toEqual(old);});
+ it('requires an owner scheduling action and rejects revoked sources',async()=>{const e=await source();await prepareDay('2099-10-20');const p=(await one(sql`SELECT * FROM posts WHERE evidence_id IS NOT NULL`))!;const approved=await savePost({...p,scheduled_at:new Date(p.scheduled_at).toISOString(),status:'scheduled'},p.id);expect(approved.status).toBe('scheduled');await rows(sql`UPDATE growth_sources SET confirmed=false WHERE id=${e.id}::uuid`);await rows(sql`UPDATE posts SET scheduled_at=now()-interval '1 minute' WHERE id=${p.id}::uuid`);await publishDue();expect(threads).not.toHaveBeenCalled();expect(await one(sql`SELECT status FROM posts WHERE id=${p.id}::uuid`)).toMatchObject({status:'blocked'});});
+ it('does not generate on a weekend when the stored cadence skips weekends',async()=>{await rows(sql`UPDATE settings SET value=jsonb_set(value,'{weeklyCount}','5') WHERE id=1`);const day=DateTime.fromISO('2099-10-20').set({weekday:6}).toISODate()!;expect(await prepareDay(day)).toMatchObject({count:0,skipped:true});expect(generate).not.toHaveBeenCalled();});
+ it('rejects a source revoked during generation without replacing the queue',async()=>{const e=await source(),old=await readyPost();onReview=async()=>{await rows(sql`UPDATE growth_sources SET confirmed=false WHERE id=${e.id}::uuid`);};await expect(prepareDay('2099-10-20',{regenerate:true})).rejects.toThrow();expect(await one(sql`SELECT * FROM posts WHERE id=${old.id}::uuid`)).toEqual(old);});
 });
 describe('school attribution and source API',()=>{
  it('imports research unconfirmed and creates one manually linked discussion only after review',async()=>{
@@ -123,14 +127,14 @@ describe('publication safety',()=>{
  it('publishes a generated post without an evidence record',async()=>{const post=await due();await rows(sql`UPDATE posts SET generated=true WHERE id=${post!.id}::uuid`);vi.mocked(threads).mockImplementation(async endpoint=>endpoint==='me/threads'?{id:'container'}:endpoint==='container'?{status:'FINISHED'}:endpoint==='me/threads_publish'?{id:'published-id'}:{permalink:'https://www.threads.com/test'});await publishDue();expect((await one(sql`SELECT status FROM posts WHERE id=${post!.id}::uuid`))!.status).toBe('published');});
 });
 describe('metrics and replies',()=>{
- it('limits automatic reply preparation to five drafts per Kyiv day across polls',async()=>{
+ it('limits automatic reply preparation to twenty drafts per Kyiv day across polls',async()=>{
   const key=config.deepseekKey;config.deepseekKey='integration-only';
   try{
-   for(let i=0;i<4;i++)await rows(sql`INSERT INTO replies(provider_id,username,text,draft,drafted_at,created_at) VALUES(${'prepared-'+i},'school','Question','Відповідь',now(),now())`);
+   for(let i=0;i<19;i++)await rows(sql`INSERT INTO replies(provider_id,username,text,draft,drafted_at,created_at) VALUES(${'prepared-'+i},'school','Question','Відповідь',now(),now())`);
    for(let i=0;i<2;i++)await rows(sql`INSERT INTO replies(provider_id,username,text,created_at) VALUES(${'pending-'+i},'school','Question',now())`);
    vi.mocked(generate).mockResolvedValue({draft:'Що хочете перевірити для своєї школи?',reason:'Уточнение задачи',classification:'question',meaningful:true});
    await collectReplies();await collectReplies();expect(generate).toHaveBeenCalledTimes(1);
-   expect(await rows(sql`SELECT id FROM replies WHERE drafted_at IS NOT NULL`)).toHaveLength(5);
+   expect(await rows(sql`SELECT id FROM replies WHERE drafted_at IS NOT NULL`)).toHaveLength(20);
   }finally{config.deepseekKey=key;}
  });
  it('labels imported history and preserves missing metrics',async()=>{const p=await one(sql`INSERT INTO posts(text,status,provider_id,published_at) VALUES('old','published','old-id',now()-interval '20 days') RETURNING id`);vi.mocked(threads).mockResolvedValue({data:[{name:'views',values:[{value:0}]}]});await collectMetrics();const metrics=await rows(sql`SELECT * FROM metrics WHERE post_id=${p!.id}::uuid`);expect(metrics).toHaveLength(1);expect(metrics[0]).toMatchObject({checkpoint:'import',views:0,likes:null,follows:null});});

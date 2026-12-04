@@ -4,7 +4,9 @@ import { nullableMetric } from '../domain/editorial.js';
 import { checkpointHours, today } from '../domain/schedule.js';
 import { heartbeat, event } from './state.js';
 import { config } from '../config.js';
-import { readPostInsights, browserCheckpoint } from '../browser/insights.js';
+import { browserCheckpoint } from '../browser/insights.js';
+import { readInsightsList, readFollowerCount, type ListedInsight } from '../browser/insights-list.js';
+import { safeMessage } from '../errors.js';
 const metricNames=['views','likes','replies','reposts','quotes','shares'] as const;
 export async function importHistory() {
  if(!await connection())return;
@@ -39,31 +41,28 @@ export async function collectMetrics() {
  await rows(sql`INSERT INTO account_metrics(day,followers,profile_views,clicks) VALUES(${today()},${followers},${views},${JSON.stringify(clicks)}::jsonb) ON CONFLICT(day) DO UPDATE SET followers=COALESCE(EXCLUDED.followers,account_metrics.followers),profile_views=COALESCE(EXCLUDED.profile_views,account_metrics.profile_views),clicks=COALESCE(EXCLUDED.clicks,account_metrics.clicks),measured_at=now()`);
  await heartbeat('metrics');
 }
+const shortcodeOf=(permalink:string)=>permalink.split('/post/')[1]?.split(/[/?]/)[0]??'';
 export async function collectBrowserMetrics() {
- // Bounded batches release the browser between posts. Old missing observations
- // cannot prevent newer posts from getting their age-specific checkpoint.
- const posts=await rows(sql`SELECT p.* FROM posts p LEFT JOIN metrics m ON m.post_id=p.id AND m.source='browser' AND m.checkpoint='current'
-  WHERE p.status='published' AND p.permalink IS NOT NULL AND p.root_id IS NULL AND p.published_at>now()-interval '30 days'
-  AND (m.id IS NULL OR m.measured_at<now()-interval '1 hour')
-  ORDER BY (p.published_at>now()-interval '28 hours') DESC,m.measured_at ASC NULLS FIRST,p.published_at DESC LIMIT 8`);
+ let listed:ListedInsight[];
+ // A deep scan once an hour keeps older posts measured; other runs read only the newest rows.
+ try{listed=await readInsightsList(new Date().getMinutes()<15?120:20);}
+ catch(error){await event('metrics','warning','Список статистики Threads недоступен. Нулевые значения не подставлены.',{reason:safeMessage(error)});await heartbeat('metrics');return;}
+ const posts=await rows<{id:string;permalink:string;published_at:string}>(sql`SELECT id,permalink,published_at FROM posts WHERE status='published' AND permalink IS NOT NULL AND root_id IS NULL AND published_at>now()-interval '60 days'`);
+ const byCode=new Map(posts.map(p=>[shortcodeOf(p.permalink),p]));
  let collected=0;
- for(const p of posts){
-  try{
-   const value=await readPostInsights(p.permalink);
-   const age=(Date.now()-Date.parse(p.published_at))/3600_000;
-   const raw=JSON.stringify({permalink:p.permalink,source:'visible Threads post insights',...value});
-   await rows(sql`INSERT INTO metrics(post_id,checkpoint,source,age_hours,views,profile_visits,follows,raw)
-    VALUES(${p.id}::uuid,'current','browser',${age},${value.views},${value.profile_visits},${value.follows},${raw}::jsonb)
-    ON CONFLICT(post_id,checkpoint,source) DO UPDATE SET measured_at=now(),age_hours=EXCLUDED.age_hours,views=EXCLUDED.views,profile_visits=EXCLUDED.profile_visits,follows=EXCLUDED.follows,raw=EXCLUDED.raw`);
-   const checkpoint=browserCheckpoint(age);
-   if(checkpoint)await rows(sql`INSERT INTO metrics(post_id,checkpoint,source,age_hours,views,profile_visits,follows,raw)
-    VALUES(${p.id}::uuid,${checkpoint},'browser',${age},${value.views},${value.profile_visits},${value.follows},${raw}::jsonb) ON CONFLICT DO NOTHING`);
-   collected++;
-  }catch{
-   await event('metrics.post','warning','Точные показатели в браузере недоступны. Нулевые значения не подставлены.',{postId:p.id});
-   // A login/layout problem must not hold the browser for eight full timeouts.
-   break;
-  }
+ for(const item of listed){
+  const post=byCode.get(item.shortcode);if(!post)continue;
+  const age=(Date.now()-Date.parse(post.published_at))/3600_000;
+  const raw=JSON.stringify({source:'threads insights list',...item});
+  await rows(sql`INSERT INTO metrics(post_id,checkpoint,source,age_hours,views,likes,replies,reposts,shares,raw) VALUES(${post.id}::uuid,'current','browser',${age},${item.views},${item.likes},${item.replies},${item.reposts},${item.shares},${raw}::jsonb)
+   ON CONFLICT(post_id,checkpoint,source) DO UPDATE SET measured_at=now(),age_hours=EXCLUDED.age_hours,views=EXCLUDED.views,likes=EXCLUDED.likes,replies=EXCLUDED.replies,reposts=EXCLUDED.reposts,shares=EXCLUDED.shares,raw=EXCLUDED.raw`);
+  const checkpoint=browserCheckpoint(age);
+  if(checkpoint)await rows(sql`INSERT INTO metrics(post_id,checkpoint,source,age_hours,views,likes,replies,reposts,shares,raw) VALUES(${post.id}::uuid,${checkpoint},'browser',${age},${item.views},${item.likes},${item.replies},${item.reposts},${item.shares},${raw}::jsonb) ON CONFLICT DO NOTHING`);
+  collected++;
+ }
+ if(!await one(sql`SELECT day FROM account_metrics WHERE day=${today()}::date AND followers IS NOT NULL`)){
+  try{const followers=await readFollowerCount();if(followers!==null)await rows(sql`INSERT INTO account_metrics(day,followers) VALUES(${today()}::date,${followers}) ON CONFLICT(day) DO UPDATE SET followers=EXCLUDED.followers,measured_at=now()`);}
+  catch{await event('metrics','warning','Число подписчиков в браузере недоступно');}
  }
  if(collected)await event('metrics','success',`Собраны браузерные замеры: ${collected}`);
  await heartbeat('metrics');
@@ -73,6 +72,6 @@ export async function analyticsData() {
   rows(sql`SELECT p.*,(SELECT count(*)::int FROM replies r WHERE r.post_id=p.id AND r.meaningful AND r.kind='incoming') AS meaningful_count FROM posts p WHERE status='published' ORDER BY published_at DESC LIMIT 1000`),
   rows(sql`SELECT * FROM metrics ORDER BY measured_at DESC LIMIT 10000`),rows(sql`SELECT * FROM account_metrics ORDER BY day DESC LIMIT 120`),
   rows(sql`SELECT * FROM reports ORDER BY week DESC LIMIT 12`),rows(sql`SELECT * FROM experiments ORDER BY created_at DESC LIMIT 12`),
-  rows(sql`SELECT p.category,m.source,count(*)::int AS count,percentile_cont(0.5) WITHIN GROUP(ORDER BY m.views) AS median_views,avg(m.replies) AS average_replies FROM posts p JOIN metrics m ON m.post_id=p.id WHERE m.checkpoint='24h' AND m.source IN ('api','browser') AND m.age_hours BETWEEN 24 AND 28 AND p.root_id IS NULL GROUP BY p.category,m.source`)
+  rows(sql`SELECT COALESCE(p.format,p.category) AS category,m.source,count(*)::int AS count,percentile_cont(0.5) WITHIN GROUP(ORDER BY m.views) AS median_views,avg(m.replies) AS average_replies FROM posts p JOIN metrics m ON m.post_id=p.id WHERE m.checkpoint='24h' AND m.source IN ('api','browser') AND m.age_hours BETWEEN 24 AND 28 AND p.root_id IS NULL GROUP BY COALESCE(p.format,p.category),m.source`)
  ]);return {posts,metrics,account,reports,experiments,groups};
 }

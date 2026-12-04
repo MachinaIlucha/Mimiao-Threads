@@ -43,6 +43,8 @@ svg { flex-shrink: 0; }
 .error { background: #f5a3a30b; color: var(--danger); border: 1px solid #f5a3a32a; }
 .success-note { color: var(--success); background: #97d6af0c; border: 1px solid #97d6af26; }
 .info-note { display: flex; align-items: center; gap: 14px; background: var(--soft); color: #dfbd90; border: 1px solid #e6aa5625; }
+.inline-error { display: block; margin: 8px 0 0; padding: 8px 12px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .badge { display: inline-flex; align-items: center; border-radius: 6px; padding: 4px 8px; font-size: 12px; line-height: 1.4; font-weight: 550; background: #ffffff09; color: #c4b9ab; white-space: nowrap; }
 .badge.scheduled,.badge.use { background: #e6aa5617; color: #f0bd76; }
 .badge.published,.badge.success,.badge.sent,.badge.high { background: #97d6af13; color: var(--success); }

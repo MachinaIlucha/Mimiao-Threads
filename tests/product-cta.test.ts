@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { isProductCta } from '../server/domain/product-cta';
+import { isProductCta,mentionsProduct } from '../server/domain/product-cta';
 
 const suggestion='Вчителі, спробуйте почати заняття з одного прикладу.';
 it.each(['teaching','life'])('allows ordinary educator suggestions in %s', category=>{
@@ -16,4 +16,10 @@ it('does not treat product information alone as a call to action',()=>{
 });
 it.each(['Вчителі, деталі: https://example.org.','Вчителі, реєструйте свої школи.','Вчителі, посилання є у профілі.'])('retains conservative URL, registration and profile calls: %s',text=>{
   expect(isProductCta(text,'life')).toBe(true);
+});
+it.each(['Mimiao допомагає.','У Міміао є розклад.','Ваша CRM знає.','Нова срм для школи.'])('detects a product mention in %s',text=>{
+  expect(mentionsProduct(text)).toBe(true);
+});
+it.each(['Перевірте облік після заняття.','Скрипка і ноти.','Ацерола.'])('ignores ordinary text: %s',text=>{
+  expect(mentionsProduct(text)).toBe(false);
 });

@@ -1,13 +1,15 @@
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
-import type { Page } from 'playwright';
+import type { Page, Locator } from 'playwright';
 import type { Post } from '../../shared/types.js';
 import { config } from '../config.js';
 import { sql,one } from '../db.js';
 import { AppError } from '../errors.js';
 import { withBrowser,assertOwnAccount,setBrowserStatus } from './session.js';
-import { threadsProfile,threadsUsername,postUrl,matchingPublication,type BrowserPostEvidence } from './evidence.js';
+import { threadsProfile,threadsUsername,postUrl,matchingPublication,composerTextMatches,type BrowserPostEvidence } from './evidence.js';
+import { topicFor, isValidTopic } from '../domain/topics.js';
 import { waitForPublication } from './confirmation.js';
+import { event } from '../services/state.js';
 
 // Read only rendered DOM. No private endpoints, intercepted tokens or undocumented APIs.
 export async function readProfilePosts(page:Page):Promise<BrowserPostEvidence[]>{
@@ -58,7 +60,50 @@ export async function openOwnProfile(page:Page){
  // This established account has posts. Do not mistake a loading feed for an empty baseline.
  await page.locator('a[href*="/@mimiao.crm/post/"] time[datetime]').first().waitFor({timeout:30000});
 }
-export async function publishInBrowser(post:Post,beforeSend:(baseline:string[],sentAt:string)=>Promise<void>){
+/** Best effort: picks the topic in the composer. A post without a topic still goes out, so every failure clears the
+ * field and returns false. Uses only calls the Camoufox bridge supports: locator, first, count, fill, waitFor, click, evaluate. */
+export async function chooseTopic(page:Page,dialog:Locator,topic:string):Promise<boolean>{
+ if(!isValidTopic(topic))return false;
+ const field=dialog.locator('input[type="search"]');
+ try{
+  if(await field.count()!==1)return false;
+  await field.fill(topic);
+  const option=page.getByRole('option',{name:topic,exact:true}).first();
+  await option.waitFor({timeout:8000});
+  await option.click({timeout:5000});
+  const chosen=await page.evaluate(()=>{
+   const input=document.querySelector<HTMLInputElement>('[role="dialog"] input[type="search"]');
+   return {value:input?.value??'',open:!!document.querySelector('[role="listbox"]')};
+  });
+  if(chosen.value.trim()===topic&&!chosen.open)return true;
+ }catch{ /* clear below and publish without a topic */ }
+ try{if(await field.count()===1)await field.fill('');}catch{ /* the post still goes out */ }
+ return false;
+}
+/** Since 2026-11-23 hovering the small «New thread» icon expands it into a wide «New thread» button that covers the
+ * icon, so a normal click (which hovers first) sees its own target covered and waits until it times out. Right after
+ * the page loads a transparent layer also covers the icon for a moment. So: wait until a «New thread» button is on
+ * top, mark it, then click that spot without the hit-target check; the click lands on the expanded button, which
+ * opens the same composer. Stops before typing when no such button comes on top. */
+export async function openComposer(page:Page){
+ try{
+  await page.waitForFunction(()=>{
+   const named=(el:Element)=>/^(New thread|Новая ветка|Новий допис)$/.test((el.getAttribute('aria-label')||(el as HTMLElement).innerText||'').trim());
+   for(const el of Array.from(document.querySelectorAll('[data-studio-target]')))el.removeAttribute('data-studio-target');
+   for(const el of Array.from(document.querySelectorAll('button,[role="button"]')).filter(named)){
+    const box=el.getBoundingClientRect();
+    if(!box.width||!box.height)continue;
+    const top=document.elementFromPoint(box.left+box.width/2,box.top+box.height/2);
+    if(top&&(top===el||el.contains(top))){el.setAttribute('data-studio-target','new-thread');return true;}
+   }
+   return false;
+  },null,{timeout:10000});
+ }catch{
+  throw new AppError(409,'Кнопка нового поста в Threads не найдена или закрыта другим элементом. Публикация остановлена до проверки интерфейса.');
+ }
+ await page.locator('[data-studio-target="new-thread"]').click({force:true,timeout:15000});
+}
+export async function publishInBrowser(post:Post,beforeSend:(baseline:string[],sentAt:string)=>Promise<void>):Promise<BrowserPostEvidence&{topic?:string|null}>{
  const files=await attachments(post.media_ids);
  return withBrowser(async page=>{
   await openOwnProfile(page);
@@ -67,10 +112,11 @@ export async function publishInBrowser(post:Post,beforeSend:(baseline:string[],s
   // Capture every visible permalink, including cards whose text structure has changed.
   const baseline=(await page.locator('a[href*="/@mimiao.crm/post/"]').evaluateAll(els=>els.map(e=>(e as HTMLAnchorElement).href))).map(postUrl).filter((x):x is string=>!!x);
   if(before.some(p=>p.text.replace(/\s+/gu,' ').trim()===post.text.replace(/\s+/gu,' ').trim()))throw new AppError(409,'Такой текст уже виден в профиле. Проверьте, не опубликован ли пост вручную.');
-  await page.getByRole('button',{name:/^New thread$|^Новая ветка$|^Новий допис$/}).click();
+  await openComposer(page);
   const dialog=page.getByRole('dialog');
   await dialog.waitFor();
   await dialog.getByText(threadsUsername,{exact:true}).waitFor();
+  const topic=topicFor(post),topicChosen=await chooseTopic(page,dialog,topic);
   const editor=dialog.getByRole('textbox');
   if(await editor.count()!==1)throw new AppError(409,'В редакторе несколько частей треда. Нужна ручная проверка.');
   await editor.fill(post.text);
@@ -83,7 +129,7 @@ export async function publishInBrowser(post:Post,beforeSend:(baseline:string[],s
     return images.length===count&&images.every(i=>i.complete&&i.naturalWidth>0)&&!d.querySelector('[role="progressbar"]');
    },{count:files.length},{timeout:60000});
   }
-  if((await editor.innerText()).replace(/\r\n/g,'\n').trim()!==post.text.replace(/\r\n/g,'\n').trim())throw new AppError(409,'Текст в браузере не совпадает с постом');
+  if(!composerTextMatches(await editor.innerText(),post.text))throw new AppError(409,'Текст в браузере не совпадает с постом');
   await assertOwnAccount(page);
   const send=dialog.getByRole('button',{name:/^Post$|^Опубликовать$|^Опублікувати$/});
   if(!await send.isEnabled())throw new AppError(409,'Threads пока не разрешает отправку поста');
@@ -94,7 +140,7 @@ export async function publishInBrowser(post:Post,beforeSend:(baseline:string[],s
   await openOwnProfile(page);
   const match=await waitForPublication(()=>readProfilePosts(page),post.text,baseline,sentAt,files.length);
   if(!match)throw new AppError(409,'Отправка выполнена, но результат ещё не подтверждён. Повторная отправка заблокирована.');
-  return match;
+  return {...match,topic:topicChosen?topic:null};
  });
 }
 export async function reconcileBrowser(post:Post,baseline:string[]|null,sentAt:string|null){
@@ -129,4 +175,35 @@ export async function reconcileBrowserBatch(attempts:{post:Post;baseline:string[
 }
 export async function browserPublishError(){
  await setBrowserStatus('attention','Операция остановлена. Проверьте журнал и браузер сервера; повторная отправка неизвестного результата запрещена.');
+}
+export const COMPOSER_SAMPLE='Репетиторка розповіла: учень знову переніс урок за годину 😅\n\nЦе перевірка введення тексту.\n\nЦей текст не публікується.';
+export async function discardComposer(page:Page){
+ // Never matches Post: only Cancel and the discard confirmation are clicked.
+ await page.getByRole('dialog').getByRole('button',{name:/^Cancel$|^Отмена$|^Скасувати$/}).click({timeout:5000}).catch(()=>{});
+ await page.getByRole('button',{name:/^Discard$|^Don['’]t save$|^Удалить$|^Не сохранять$|^Видалити$|^Не зберігати$/}).first().click({timeout:5000}).catch(()=>{});
+ await page.goto(threadsProfile,{waitUntil:'domcontentloaded'}).catch(()=>{});
+}
+/** Types text into a new-thread composer, reads it back and discards it. Never clicks Post. */
+export async function composerDryRun(text=COMPOSER_SAMPLE):Promise<{ok:boolean;typed:string}>{
+ return withBrowser(async page=>{
+  await openOwnProfile(page);
+  let opened=false;
+  try{
+   await openComposer(page);
+   opened=true;
+   const dialog=page.getByRole('dialog');
+   await dialog.waitFor();
+   await dialog.getByText(threadsUsername,{exact:true}).first().waitFor();
+   const editor=dialog.getByRole('textbox');
+   if(await editor.count()!==1)throw new AppError(409,'В редакторе несколько частей треда. Нужна ручная проверка.');
+   await editor.fill(text);
+   const typed=await editor.innerText();
+   return {ok:composerTextMatches(typed,text),typed};
+  }finally{if(opened)await discardComposer(page);}
+ });
+}
+export async function composerCheck(){
+ if(config.publishingMode!=='browser'){await event('browser.composer','warning','Проверка ввода доступна только в режиме публикации через браузер.');return;}
+ const result=await composerDryRun();
+ await event('browser.composer',result.ok?'success':'error',result.ok?'Ввод текста проверен: абзацы и эмодзи сохраняются. Пост не публиковался.':'Ввод текста искажает абзацы или эмодзи. Публикации с оформлением будут блокироваться до исправления.',{typed:result.typed.slice(0,500)});
 }

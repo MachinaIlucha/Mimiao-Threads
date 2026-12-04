@@ -1,6 +1,7 @@
 import type { SQL } from 'drizzle-orm';
 import { sql,transaction } from '../db.js';
 import { nextDraftTime } from '../domain/draft-time.js';
+import { POSTS_PER_DAY, DAYS_PER_WEEK } from '../../shared/cadence.js';
 
 type Query=<R=Record<string,any>>(query:SQL)=>Promise<R[]>;
 export async function occupiedPostTimes(query:Query,excludeId?:string):Promise<string[]> {
@@ -17,7 +18,7 @@ export async function assignMissingDraftTimes(){
   const [settings]=await tx(sql`SELECT value FROM settings WHERE id=1`);
   const occupied=await occupiedPostTimes(tx),now=new Date(),updated=[];
   for(const post of missing){
-   const at=nextDraftTime(occupied,settings?.value.weeklyCount??7,now,settings?.value.dailyCount??8);
+   const at=nextDraftTime(occupied,settings?.value.weeklyCount??DAYS_PER_WEEK,now,settings?.value.dailyCount??POSTS_PER_DAY);
    await tx(sql`INSERT INTO revisions(post_id,revision,snapshot,reason) VALUES(${post.id}::uuid,${post.revision},${JSON.stringify(post)}::jsonb,'Назначено время черновика без изменения согласования') ON CONFLICT DO NOTHING`);
    const [saved]=await tx(sql`UPDATE posts SET scheduled_at=${at}::timestamptz,revision=revision+1,updated_at=now() WHERE id=${post.id}::uuid RETURNING id,topic,status,scheduled_at`);
    occupied.push(at);updated.push(saved);

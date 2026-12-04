@@ -1,6 +1,6 @@
 import { motion } from "motion/react";
-import type { ReactNode } from "react";
-import { LoaderCircle, ArrowUpRight, Inbox } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { LoaderCircle, ArrowUpRight, Inbox, Copy, Check } from "lucide-react";
 import { labels } from "../shared/types";
 export function Badge({ value }: { value: string }) {
   return (
@@ -106,5 +106,50 @@ export function PageHeading({
       </div>
       <div className="heading-actions">{children}</div>
     </header>
+  );
+}
+export function CopyButton({
+  text,
+  label = "Копировать",
+  name,
+}: {
+  text: string;
+  label?: string;
+  name?: string;
+}) {
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  useEffect(() => {
+    if (state === "idle") return;
+    const timer = setTimeout(() => setState("idle"), 2500);
+    return () => clearTimeout(timer);
+  }, [state]);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setState("copied");
+    } catch {
+      setState("failed");
+    }
+  };
+  return (
+    <>
+      <button
+        type="button"
+        onClick={copy}
+        disabled={!text.trim()}
+        aria-label={name ? `${label}: ${name}` : undefined}
+      >
+        {state === "copied" ? <Check size={15} /> : <Copy size={15} />}{" "}
+        {state === "copied" ? "Скопировано" : label}
+      </button>
+      <span className="sr-only" aria-live="polite">
+        {state === "copied" ? "Текст скопирован" : ""}
+      </span>
+      {state === "failed" && (
+        <span className="error inline-error">
+          Не удалось скопировать. Выделите текст и скопируйте вручную.
+        </span>
+      )}
+    </>
   );
 }

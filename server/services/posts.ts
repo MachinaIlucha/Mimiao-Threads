@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { POSTS_PER_DAY, DAYS_PER_WEEK } from '../../shared/cadence.js';
 import { sql, rows, one, transaction } from '../db.js';
 import { AppError } from '../errors.js';
 import { settings, event } from './state.js';
@@ -25,7 +26,7 @@ export async function savePost(raw:unknown,id?:string) {
    if(['published','publishing','unknown'].includes(old.status))throw new AppError(409,'Эту публикацию уже нельзя изменить');
    if(data.revision!==old.revision)throw new AppError(409,'Пост изменился. Обновите страницу.','REVISION_CONFLICT');
   }
-  if(data.status==='draft'&&!data.scheduled_at)data.scheduled_at=old?.scheduled_at||nextDraftTime(await occupiedPostTimes(tx,id),s.weeklyCount??7,new Date(),s.dailyCount??8);
+  if(data.status==='draft'&&!data.scheduled_at)data.scheduled_at=old?.scheduled_at||nextDraftTime(await occupiedPostTimes(tx,id),s.weeklyCount??DAYS_PER_WEEK,new Date(),s.dailyCount??POSTS_PER_DAY);
   const evidenceId=data.evidence_id===undefined?old?.evidence_id||null:data.evidence_id;
   let hypothesis=data.hypothesis===undefined?old?.hypothesis||null:data.hypothesis;
   if(evidenceId){
