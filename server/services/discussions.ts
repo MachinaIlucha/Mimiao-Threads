@@ -6,13 +6,21 @@ import { settings,heartbeat,event } from './state.js';
 import { AppError,safeMessage } from '../errors.js';
 import { config } from '../config.js';
 import { checkText } from '../domain/editorial.js';
+import { collectBrowserReplies } from './browser-replies.js';
+async function draftPending(){
+ if(config.deepseekKey){const used=await one(sql`SELECT count(*)::int AS count FROM replies WHERE drafted_at >= (date_trunc('day',now() AT TIME ZONE 'Europe/Kyiv') AT TIME ZONE 'Europe/Kyiv')`);const remaining=Math.max(0,5-Number(used?.count||0));const pending=await rows(sql`SELECT id FROM replies WHERE state='new' AND draft='' AND kind='incoming' AND created_at>now()-interval '7 days' ORDER BY created_at DESC LIMIT ${remaining}`);for(const r of pending){try{await draftReply(r.id);}catch{await event('replies.draft','warning','Не удалось подготовить черновик ответа',{replyId:r.id});}}}
+}
 export async function collectReplies(){
- const c=await connection();if(!c)return;
+ const c=await connection();
+ if(!c){
+  if(config.publishingMode==='browser'){await collectBrowserReplies();await draftPending();}
+  return;
+ }
  const posts=await rows(sql`SELECT id,provider_id FROM posts WHERE status='published' AND root_id IS NULL AND published_at>now()-interval '14 days' LIMIT 150`);
  for(const p of posts){try{const replies=await paged(`${p.provider_id}/replies`,{fields:'id,text,username,timestamp,permalink',reverse:'false'},5);
   for(const r of replies)if(r.id&&r.username!==c.username)await rows(sql`INSERT INTO replies(post_id,provider_id,username,text,source_url,created_at) VALUES(${p.id}::uuid,${r.id},${r.username||''},${r.text||''},${r.permalink||null},${r.timestamp}) ON CONFLICT(provider_id) DO NOTHING`);
  }catch{await event('replies','warning','Не удалось получить ответы',{postId:p.id});}}
- if(config.deepseekKey){const used=await one(sql`SELECT count(*)::int AS count FROM replies WHERE drafted_at >= (date_trunc('day',now() AT TIME ZONE 'Europe/Kyiv') AT TIME ZONE 'Europe/Kyiv')`);const remaining=Math.max(0,5-Number(used?.count||0));const pending=await rows(sql`SELECT id FROM replies WHERE state='new' AND draft='' AND created_at>now()-interval '7 days' ORDER BY created_at DESC LIMIT ${remaining}`);for(const r of pending){try{await draftReply(r.id);}catch{await event('replies.draft','warning','Не удалось подготовить черновик ответа',{replyId:r.id});}}}
+ await draftPending();
  await heartbeat('replies');
 }
 export async function draftReply(id:string){
@@ -24,6 +32,7 @@ export async function draftReply(id:string){
 export async function sendReply(id:string){
  const target=await one(sql`SELECT provider_id FROM replies WHERE id=${id}::uuid`);
  if(target?.provider_id.startsWith('manual:'))throw new AppError(409,'Этот разговор добавлен по ссылке. Скопируйте проверенный ответ и откройте исходную ветку.');
+ if(config.publishingMode==='browser')throw new AppError(409,'В режиме браузера ответы под своими постами публикуются вручную в Threads, а комментарии под чужими постами студия отправляет сама.');
  if(!config.livePublishing)throw new AppError(409,'На сервере отключена отправка LIVE_PUBLISHING');
  const s=await settings();if(s.paused)throw new AppError(409,'Снимите общую паузу перед отправкой');
  const r=await one(sql`UPDATE replies SET state='sending',sending_at=now() WHERE id=${id}::uuid AND state IN ('new','draft') AND length(draft)>0 RETURNING *`);if(!r)throw new AppError(409,'Ответ уже отправлен, отправляется или требует проверки');
