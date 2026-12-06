@@ -4,7 +4,6 @@ import { config } from '../config.js';
 import { sql,one,rows } from '../db.js';
 import { asRoot,currentAccount,isPrimary } from '../account.js';
 import { AppError } from '../errors.js';
-import { releaseBrowserHold } from '../browser-hold.js';
 import { threadsHome,threadsHandle,THREADS_HOSTS } from './evidence.js';
 import {camoufoxPage} from './camoufox.js';
 
@@ -71,7 +70,7 @@ export async function assertOwnAccount(p:Page){
 }
 export async function checkBrowser(){
  if(config.publishingMode!=='browser'||busy)return;
- try{await withBrowser(async page=>{await ensureThreadsPage(page);await assertOwnAccount(page);});await releaseBrowserHold(currentAccount().browserProfile);}
+ try{await withBrowser(async page=>{await ensureThreadsPage(page);await assertOwnAccount(page);});}
  catch(error){
   if(!(error instanceof AppError)||error.code!=='BROWSER_LOGIN_REQUIRED')await setBrowserStatus('error','Не удалось проверить браузер. Проверьте менеджер профилей, окно входа и журнал worker.');
  }

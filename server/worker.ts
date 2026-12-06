@@ -7,7 +7,7 @@ import { sql,rows,one,closePools } from './db.js';
 import { accountActive,accountByKey,accounts,asRoot,currentAccount,isPrimary,queueName,runWithAccount,setStrictAccountContext,type Account } from './account.js';
 import { loadAccounts } from './accounts.js';
 import { registerSupported } from './supported.js';
-import { heldByOtherProfile } from './browser-hold.js';
+import { blockedByHold } from './browser-hold.js';
 import { research } from './services/research.js';
 import { prepareDay,replaceExpired } from './services/generation.js';
 import { publishDue,reconcile } from './services/publishing.js';
@@ -54,7 +54,7 @@ async function startAccount(account:Account){
    const current=accountByKey(account.key);
    // An account switched off after its workers started drops its queued jobs instead of running them.
    if(!current||!accountActive(current))continue;
-   if(config.publishingMode==='browser'&&BROWSER_JOBS.has(name)&&await runWithAccount(current,()=>heldByOtherProfile()))continue;
+   if(config.publishingMode==='browser'&&BROWSER_JOBS.has(name)&&await runWithAccount(current,()=>blockedByHold(name)))continue;
    await runWithAccount(current,()=>runJob(name,job));
   }});
   queues.push(queue);

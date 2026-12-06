@@ -7,7 +7,7 @@ import { config } from '../server/config';
 import { enqueue } from '../server/jobs';
 import { registerSupported } from '../server/supported';
 import { PRIMARY,accountByKey,runWithAccount } from '../server/account';
-import { activeHold,heldByOtherProfile } from '../server/browser-hold';
+import { activeHold,heldByOtherProfile,blockedByHold } from '../server/browser-hold';
 let app:Awaited<ReturnType<typeof createApp>>;
 async function reset(){await pool.query("UPDATE accounts SET handle='',enabled=false,provision_error=NULL WHERE key<>'mimiao-threads'");await pool.query('DELETE FROM browser_holds');await pool.query('DROP SCHEMA IF EXISTS acct_zibao_threads CASCADE');}
 beforeAll(async()=>{
@@ -60,6 +60,11 @@ describe('accounts API',()=>{
   expect(list.filter(a=>a.loginHoldUntil).map(a=>a.key)).toEqual(['zibao-threads']);
   expect(await runWithAccount(PRIMARY,()=>heldByOtherProfile())).toBe(true);
   expect(await runWithAccount(accountByKey('zibao-threads')!,()=>heldByOtherProfile())).toBe(false);
+  // During a login hold only explicit checks of accounts on the held profile run; scheduled jobs of that profile wait too.
+  expect(await runWithAccount(accountByKey('zibao-threads')!,()=>blockedByHold('metrics'))).toBe(true);
+  expect(await runWithAccount(accountByKey('zibao-x')!,()=>blockedByHold('browser-check'))).toBe(false);
+  expect(await runWithAccount(accountByKey('zibao-x')!,()=>blockedByHold('browser-composer-check'))).toBe(false);
+  expect(await runWithAccount(PRIMARY,()=>blockedByHold('browser-check'))).toBe(true);
   expect((await app.inject({method:'DELETE',url:'/api/accounts/login-hold',headers})).statusCode).toBe(200);
   expect(await activeHold()).toBeUndefined();
  });

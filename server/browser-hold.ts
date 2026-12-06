@@ -11,6 +11,13 @@ export async function heldByOtherProfile(account: Account = currentAccount()): P
  const hold = await activeHold();
  return !!hold && hold.profile !== account.browserProfile;
 }
+/** While the owner logs in, only the explicit checks of accounts on the held profile may drive the browser; every
+ * other browser job waits, including scheduled jobs of the same profile, so the login page stays where the owner is. */
+export async function blockedByHold(job: string, account: Account = currentAccount()): Promise<boolean> {
+ const hold = await activeHold();
+ if (!hold) return false;
+ return !(hold.profile === account.browserProfile && (job === 'browser-check' || job === 'browser-composer-check'));
+}
 /** Holds the browser for the account's profile (replacing any other hold) and returns the end time. */
 export async function holdBrowserFor(account: Account, minutes = LOGIN_HOLD_MINUTES): Promise<string> {
  return asRoot(async () => {

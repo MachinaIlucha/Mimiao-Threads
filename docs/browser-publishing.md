@@ -22,9 +22,12 @@ Ukrainian Zibao Threads account), because one Threads login fits in one profile.
 At most `STUDIO_MAX_OPEN_PROFILES` (default 1, sized for the 2 GB VPS) run at once:
 opening another profile closes the least recently used one, which takes about
 20–30 seconds. To log into an account, press **Open login window** for it in
-Studio's account list: the browser is held for that profile for 20 minutes
-(browser jobs of other profiles wait), its window opens in the desktop, and a
-successful **Check login** releases the hold.
+Studio's account list: the browser is held for that profile for 20 minutes and
+its window opens in the desktop. During the hold every scheduled browser job of
+every account waits, including jobs of the same profile, so the login page stays
+put; only **Check login** and **Check text input** of accounts on the held profile
+run. A successful check does not end the hold, because one profile holds two
+logins (Threads and X); it ends after 20 minutes or with **Release browser**.
 The initial profile uses Linux to match the VPS and fixed English UI languages.
 No proxy rotation, imported browser cookies or automatic login is configured.
 The manager initially opens a blank page. When Studio attaches to a blank tab,

@@ -2,7 +2,6 @@ import type { Page } from 'playwright';
 import { config } from '../../config.js';
 import { AppError } from '../../errors.js';
 import { currentAccount } from '../../account.js';
-import { releaseBrowserHold } from '../../browser-hold.js';
 import { withBrowser, setBrowserStatus } from '../session.js';
 import { THREADS_HOSTS } from '../evidence.js';
 import { xHome, xHandle, X_HOSTS } from './evidence.js';
@@ -30,7 +29,6 @@ export async function checkXSession() {
  if (config.publishingMode !== 'browser') return;
  try {
   await withBrowser(async page => { await ensureXPage(page); await assertOwnXAccount(page); });
-  await releaseBrowserHold(currentAccount().browserProfile);
  } catch (error) {
   if (!(error instanceof AppError) || error.code !== 'BROWSER_LOGIN_REQUIRED') await setBrowserStatus('error', 'Не удалось проверить браузер X. Проверьте менеджер профилей, окно входа и журнал worker.');
  }
