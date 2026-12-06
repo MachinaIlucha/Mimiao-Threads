@@ -4,6 +4,8 @@ import { motion } from "motion/react";
 import { useDialog } from "./useDialog";
 import { PostPreview } from "./PostPreview";
 import { useVisual } from "../../visual";
+import { useCurrentAccount } from "../../account";
+import { postLength, X_MAX_LENGTH, THREADS_MAX_LENGTH } from "../../../shared/text-length";
 import { useState } from "react";
 import { toKyivInput, fromKyivInput } from "../../../shared/post-time";
 import {
@@ -27,6 +29,11 @@ export function Editor({
   post: Post | null;
   onClose: () => void;
 }) {
+  const account = useCurrentAccount();
+  const handle = account?.handle ?? "mimiao.crm";
+  // X counts characters with weights (a Chinese character or an emoji counts two) and allows 280.
+  const platformKey = account?.platform ?? "threads";
+  const maxLength = platformKey === "x" ? X_MAX_LENGTH : THREADS_MAX_LENGTH;
   const growth=useData<{sources:GrowthSource[]}>('/growth');
   const [evidenceId,setEvidenceId]=useState(post?.evidence_id||'');
   const [text, setText] = useState(post?.text || ""),
@@ -172,8 +179,8 @@ export function Editor({
               />
             </label>
             <div className="text-tools">
-              <span className={Array.from(text).length > 500 ? "red" : "muted"}>
-                {Array.from(text).length} / 500 символов
+              <span className={postLength(platformKey, text) > maxLength ? "red" : "muted"}>
+                {postLength(platformKey, text)} / {maxLength} {platformKey === "x" ? "знаков X" : "символов"}
               </span>
               {post && !locked && (
                 <button
@@ -363,7 +370,7 @@ export function Editor({
             )}
             {post?.status === "unknown" && post.publication_method==='browser' && (
               <div className="rationale">
-                <p>Проверьте профиль @mimiao.crm: пост мог уже появиться. Очередь остановлена, повторная отправка запрещена. Сверка ищет новый пост с тем же текстом и временем.</p>
+                <p>Проверьте профиль @{handle}: пост мог уже появиться. Очередь остановлена, повторная отправка запрещена. Сверка ищет новый пост с тем же текстом и временем.</p>
                 <button disabled={action.isPending} onClick={()=>action.mutate({path:'/jobs/reconcile'})}>Сверить с браузером</button>
               </div>
             )}

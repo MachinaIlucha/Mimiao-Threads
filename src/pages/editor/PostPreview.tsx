@@ -8,6 +8,7 @@ import {
 import { motion } from "motion/react";
 import { DateTime } from "luxon";
 import { useVisual } from "../../visual";
+import { useCurrentAccount } from "../../account";
 
 export function PostPreview({
   text,
@@ -19,6 +20,7 @@ export function PostPreview({
   schedule: string;
 }) {
   const { calm } = useVisual();
+  const handle = useCurrentAccount()?.handle ?? "mimiao.crm";
   const scheduledTime = DateTime.fromISO(schedule, { zone: "Europe/Kyiv" });
   return (
     <aside className="post-preview">
@@ -31,7 +33,7 @@ export function PostPreview({
         <div className="preview-avatar">m.</div>
         <div className="preview-content">
           <div className="preview-author">
-            <strong>mimiao.crm</strong>
+            <strong>{handle}</strong>
             <span>сейчас</span>
             <MoreHorizontal size={18} />
           </div>

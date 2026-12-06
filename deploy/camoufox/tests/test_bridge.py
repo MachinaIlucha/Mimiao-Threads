@@ -9,6 +9,7 @@ os.environ.setdefault("CAMOUFOX_STUDIO_KEY", "test-only-key-" * 4)
 os.environ.setdefault("CPM_DB_PATH", "/tmp/studio-bridge-tests/profiles.db")
 import studio_bridge as bridge
 from fastapi import HTTPException
+from pydantic import ValidationError
 
 
 class BridgeTests(unittest.IsolatedAsyncioTestCase):
@@ -81,6 +82,86 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_automatic_backups_are_disabled(self):
         self.assertEqual(await bridge.ProfileBackupManager.create_due_backups(object()), [])
+
+
+def fake_manager(running):
+    sessions = SimpleNamespace(active_sessions={}, is_running=lambda pid: pid in running)
+    def start(pid, **_):
+        running.add(pid)
+        sessions.active_sessions[pid] = SimpleNamespace(camoufox=SimpleNamespace(browser=SimpleNamespace(pages=[SimpleNamespace(is_closed=lambda: False, set_default_timeout=Mock(), set_default_navigation_timeout=Mock())], new_page=AsyncMock())))
+    def stop(pid):
+        running.discard(pid)
+        sessions.active_sessions.pop(pid, None)
+    return SimpleNamespace(browser_sessions=sessions, launch_browser=AsyncMock(side_effect=start), close_browser=AsyncMock(side_effect=stop))
+
+
+class MultiProfileTests(unittest.IsolatedAsyncioTestCase):
+    async def test_unknown_profile_is_rejected_before_launch(self):
+        manager = fake_manager(set())
+        with patch.dict(bridge.profiles, {"mimiao": "a"}, clear=True), patch.dict(bridge.pages, clear=True), \
+             patch.object(bridge, "recent", []), patch.object(bridge, "get_profile_manager", return_value=manager):
+            with self.assertRaises(HTTPException) as error:
+                await bridge.page_for_profile("zibao")
+        self.assertEqual(error.exception.status_code, 400)
+        manager.launch_browser.assert_not_awaited()
+
+    async def test_profile_names_are_validated(self):
+        with self.assertRaises(ValidationError):
+            bridge.Command(method="ensure", profile="Bad Name")
+        self.assertEqual(bridge.Command(method="ensure").profile, "mimiao")
+
+    async def test_ensure_reports_the_requested_profile(self):
+        with patch.dict(bridge.profiles, {"mimiao": "a", "zibao": "b"}, clear=True):
+            result = await bridge.execute(SimpleNamespace(), bridge.Command(method="ensure", profile="zibao"))
+        self.assertEqual(result, {"profile_id": "b", "profile": "zibao"})
+
+    async def test_navigation_allows_x_but_not_lookalikes(self):
+        page = SimpleNamespace(goto=AsyncMock())
+        await bridge.execute(page, bridge.Command(method="goto", args=["https://x.com/home", {}]))
+        page.goto.assert_awaited_once()
+        for url in ["https://x.com.evil.test/", "http://x.com/"]:
+            with self.assertRaises(HTTPException):
+                await bridge.execute(page, bridge.Command(method="goto", args=[url, {}]))
+        page.goto.assert_awaited_once()
+
+    async def test_evaluate_passes_at_most_one_argument(self):
+        page = SimpleNamespace(evaluate=AsyncMock(return_value=1))
+        await bridge.execute(page, bridge.Command(method="evaluate", args=["()=>1"]))
+        page.evaluate.assert_awaited_with("()=>1")
+        await bridge.execute(page, bridge.Command(method="evaluate", args=["(h)=>h", "zibao.test"]))
+        page.evaluate.assert_awaited_with("(h)=>h", "zibao.test")
+
+    async def test_opening_another_profile_closes_the_least_recently_used(self):
+        running = set()
+        manager = fake_manager(running)
+        with patch.dict(bridge.profiles, {"mimiao": "a", "zibao": "b"}, clear=True), patch.dict(bridge.pages, clear=True), \
+             patch.object(bridge, "recent", []), patch.object(bridge, "MAX_OPEN_PROFILES", 1), \
+             patch.object(bridge, "get_profile_manager", return_value=manager):
+            await bridge.page_for_profile("mimiao")
+            manager.launch_browser.assert_awaited_once()
+            await bridge.page_for_profile("zibao")
+            manager.close_browser.assert_awaited_once_with("a")
+            self.assertEqual(running, {"b"})
+            self.assertEqual(manager.launch_browser.await_count, 2)
+            await bridge.page_for_profile("zibao")
+            self.assertEqual(manager.launch_browser.await_count, 2)
+
+    async def test_two_profiles_stay_open_when_allowed(self):
+        running = set()
+        manager = fake_manager(running)
+        with patch.dict(bridge.profiles, {"mimiao": "a", "zibao": "b"}, clear=True), patch.dict(bridge.pages, clear=True), \
+             patch.object(bridge, "recent", []), patch.object(bridge, "MAX_OPEN_PROFILES", 2), \
+             patch.object(bridge, "get_profile_manager", return_value=manager):
+            await bridge.page_for_profile("mimiao")
+            await bridge.page_for_profile("zibao")
+        manager.close_browser.assert_not_awaited()
+        self.assertEqual(running, {"a", "b"})
+
+    async def test_command_uses_the_requested_profile(self):
+        with patch.object(bridge, "page_for_profile", AsyncMock(return_value=SimpleNamespace(url="https://x.com/"))) as get_page, \
+             patch.object(bridge, "execute", AsyncMock(return_value=None)):
+            await bridge.command(SimpleNamespace(headers={"X-Studio-Key": bridge.KEY}), bridge.Command(method="ensure", profile="zibao"))
+        get_page.assert_awaited_once_with("zibao")
 
 
 if __name__ == "__main__":

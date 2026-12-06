@@ -1,7 +1,11 @@
 import { config,validateConfig } from './config.js';
 import { migrate } from './migrate.js';
 import { createApp } from './app.js';
-import { pool } from './db.js';
+import { closePools } from './db.js';
 import { boss } from './jobs.js';
-validateConfig();await migrate();const app=await createApp();await app.listen({port:config.port,host:config.host});console.log(`Threads Studio: ${config.publicUrl}`);
-for(const signal of ['SIGINT','SIGTERM'])process.on(signal,async()=>{await app.close();await boss.stop();await pool.end();process.exit(0);});
+import { setStrictAccountContext } from './account.js';
+import { loadAccounts } from './accounts.js';
+import { registerSupported } from './supported.js';
+registerSupported();setStrictAccountContext(true);validateConfig();await migrate();const app=await createApp();await app.listen({port:config.port,host:config.host});console.log(`Threads Studio: ${config.publicUrl}`);
+const timer=setInterval(()=>void loadAccounts().catch(()=>console.error('Account registry refresh failed')),60000);
+for(const signal of ['SIGINT','SIGTERM'])process.on(signal,async()=>{clearInterval(timer);await app.close();await boss.stop();await closePools();process.exit(0);});

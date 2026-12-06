@@ -28,6 +28,8 @@ services:
       CPM_OWNER_PASSWORD: ${CAMOUFOX_OWNER_PASSWORD:?Set a separate panel password}
       CPM_SECRET_KEY: ${CAMOUFOX_SECRET_KEY:?Set a profile encryption key}
       BROWSER_DESKTOP_PASSWORD: ${BROWSER_DESKTOP_PASSWORD:?Set a separate desktop password}
+      STUDIO_PROFILES: ${STUDIO_PROFILES:-mimiao}
+      STUDIO_MAX_OPEN_PROFILES: ${STUDIO_MAX_OPEN_PROFILES:-1}
     volumes:
       - camoufox_profiles:/data
       - media:/app/data/media:ro

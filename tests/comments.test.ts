@@ -13,6 +13,16 @@ it('returns replies of other accounts without the post itself',()=>{
  const dom=new JSDOM(`<main>${root}${reply}${own}</main>`,{url:'https://www.threads.com/@mimiao.crm/post/ROOT01'});
  vi.stubGlobal('document',dom.window.document);
  try{
-  expect(readReplyCards()).toEqual([{url:'https://www.threads.com/@tutor.one/post/RRR111',username:'tutor.one',text:'Перший рядок\nДругий рядок',publishedAt:'2026-11-19T09:30:00.000Z'}]);
+  expect(readReplyCards('mimiao.crm')).toEqual([{url:'https://www.threads.com/@tutor.one/post/RRR111',username:'tutor.one',text:'Перший рядок\nДругий рядок',publishedAt:'2026-11-19T09:30:00.000Z'}]);
+ }finally{vi.unstubAllGlobals();dom.window.close();}
+});
+
+it('skips cards written by the given account handle',()=>{
+ const zibao=card('zibao.test','ZZZ333','2026-11-19T11:00:00.000Z','<span dir="auto"><span>Власна відповідь</span></span>');
+ const dom=new JSDOM(`<main>${root}${reply}${zibao}</main>`,{url:'https://www.threads.com/@mimiao.crm/post/ROOT01'});
+ vi.stubGlobal('document',dom.window.document);
+ try{
+  expect(readReplyCards('zibao.test').map(c=>c.username)).toEqual(['tutor.one']);
+  expect(readReplyCards('mimiao.crm').map(c=>c.username)).toEqual(['tutor.one','zibao.test']);
  }finally{vi.unstubAllGlobals();dom.window.close();}
 });

@@ -1,5 +1,6 @@
 import type { SQL } from 'drizzle-orm';
 import { sql, transaction } from '../db.js';
+import { lockKey } from '../account.js';
 import { availableSlotsFor } from '../domain/schedule.js';
 import { AppError } from '../errors.js';
 
@@ -20,8 +21,8 @@ export async function occupiedDayTimes(query:Query,day:string,excludeIds:readonl
 }
 export async function writeDayPlan(day:string,posts:Candidate[],trends:Post[],arm:string|null,snapshot:Post[],regenerate:boolean,rankedHours:number[]=[],minIntervalMinutes:60|90=90,claimedAttempts?:number) {
  await transaction(async tx=>{
-  await tx(sql`SELECT pg_advisory_xact_lock(7319403)`);
-  await tx(sql`SELECT pg_advisory_xact_lock(7319402)`);
+  await tx(sql`SELECT pg_advisory_xact_lock(${lockKey(7319403)}::bigint)`);
+  await tx(sql`SELECT pg_advisory_xact_lock(${lockKey(7319402)}::bigint)`);
   await assertDayResolved(tx,day);
   if(regenerate){
    const current=await editableDayPosts(tx,day,true);

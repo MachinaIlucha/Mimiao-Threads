@@ -30,7 +30,7 @@ beforeEach(()=>{
  vi.resetAllMocks();fake.editor.count.mockResolvedValue(1);fake.editor.innerText.mockResolvedValue(post.text);
  fake.send.isEnabled.mockResolvedValue(true);fake.evaluate.mockResolvedValue([{url:'https://www.threads.com/@mimiao.crm/post/old',text:'Попередній допис',timestamp:'2025-01-01T00:00:00Z',images:0}]);
  fake.one.mockResolvedValue({storage_name:'photo.jpg'});fake.stat.mockResolvedValue({isFile:()=>true});
- fake.topic.count.mockResolvedValue(0);fake.mark.mockResolvedValue(true);
+ fake.topic.count.mockResolvedValue(0);fake.mark.mockResolvedValue(true);fake.wait.mockResolvedValue(undefined);
 });
 describe('opening the composer',()=>{
  it('clicks the New thread button that is on top',async()=>{
@@ -53,6 +53,14 @@ describe('browser composer preflight and sending boundary',()=>{
   fake.evaluate.mockResolvedValue([{text:post.text}]);
   await expect(publishInBrowser(post,vi.fn())).rejects.toThrow('уже виден');
   expect(fake.send.click).not.toHaveBeenCalled();
+ });
+ it('publishes the first post of a new account without existing profile cards',async()=>{
+  fake.one.mockResolvedValue(undefined);
+  let reads=0;
+  fake.evaluate.mockImplementation(async()=>reads++===0?[]:[{url:'https://www.threads.com/@mimiao.crm/post/first1',text:post.text,timestamp:new Date().toISOString(),images:0}]);
+  const result=await publishInBrowser(post,vi.fn());
+  expect(result.url).toBe('https://www.threads.com/@mimiao.crm/post/first1');
+  expect(fake.send.click).toHaveBeenCalledOnce();
  });
  it('does not open the composer when the identity check fails',async()=>{
   fake.identity.mockRejectedValue(new Error('login required'));

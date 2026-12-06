@@ -1,5 +1,6 @@
 import { DateTime } from 'luxon';
 import { AppError } from '../errors.js';
+import { currentAccount } from '../account.js';
 import { POSTS_PER_DAY } from '../../shared/cadence.js';
 export const ZONE='Europe/Kyiv';
 export const checkpointHours = { '1h':1, '24h':24, '72h':72, '7d':168 } as const;
@@ -18,7 +19,8 @@ export function slotsFor(day: string, count=10, rankedHours: number[] = []): str
   chosen.push(hour); if (chosen.length===count) break;
  }
  const hours = chosen.length===count ? chosen : defaults;
- return hours.sort((a,b)=>a-b).map(h=>DateTime.fromISO(day,{zone:ZONE}).set({hour:Math.floor(h),minute:Math.round((h%1)*60),second:0,millisecond:0}).toUTC().toISO()!);
+ const offset=currentAccount().slotOffsetMinutes;
+ return hours.sort((a,b)=>a-b).map(h=>DateTime.fromISO(day,{zone:ZONE}).set({hour:Math.floor(h),minute:Math.round((h%1)*60),second:0,millisecond:0}).plus({minutes:offset}).toUTC().toISO()!);
 }
 function freeWindow(day:string,occupied:string[],now:Date,minIntervalMinutes:number):{start:number;end:number;free:(timestamp:number)=>boolean} {
  const date=DateTime.fromISO(day,{zone:ZONE}),localNow=DateTime.fromJSDate(now,{zone:ZONE});

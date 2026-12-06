@@ -1,6 +1,7 @@
 import { DateTime } from 'luxon';
 import type { SQL } from 'drizzle-orm';
 import { sql, rows, one, transaction } from '../db.js';
+import { lockKey } from '../account.js';
 import { config } from '../config.js';
 import { safeMessage } from '../errors.js';
 import { connection } from '../providers/threads.js';
@@ -32,7 +33,7 @@ async function publishingGate(s:Settings):Promise<string|null> {
  return !config.livePublishing?'LIVE_PUBLISHING выключен на сервере':s.paused?'автопубликация на паузе':config.publishingMode==='api'&&!await connection()?'Threads не подключён':null;
 }
 async function lockQuota(tx:Query):Promise<void> {
- await tx(sql`SELECT pg_advisory_xact_lock(7319403)`);await tx(sql`SELECT pg_advisory_xact_lock(7319402)`);
+ await tx(sql`SELECT pg_advisory_xact_lock(${lockKey(7319403)}::bigint)`);await tx(sql`SELECT pg_advisory_xact_lock(${lockKey(7319402)}::bigint)`);
 }
 /** No new writer call starts after this within one hourly run. */
 export const QUOTA_DEADLINE_MS=10*60_000;

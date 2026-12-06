@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, lazy, Suspense } from "react";
+import { PRIMARY_ACCOUNT } from "./account";
 import { AnimatePresence, motion } from "motion/react";
 import { Ambient, MotionSwitch, useVisual } from "./visual";
 import {
@@ -16,7 +17,7 @@ import {
   Radio,
   Image as ImageIcon,
 } from "lucide-react";
-import { api, setCsrf, useData, useAction, time } from "./api";
+import { api, setCsrf, useData, useAction, time, accountKey, setAccountKey } from "./api";
 import { Busy, ErrorMessage } from "./components";
 const Growth = lazy(() => import('./pages/Growth').then(m=>({default:m.Growth})));
 const Queue = lazy(() =>
@@ -46,7 +47,7 @@ const Connections = lazy(() =>
     default: module.Connections,
   })),
 );
-import type { Settings } from "../shared/types";
+import type { Settings, AccountInfo } from "../shared/types";
 const navigation = [
   ["today", "Рабочий стол", LayoutDashboard],
   ["calendar", "Контент-план", CalendarDays],
@@ -135,6 +136,26 @@ function Studio() {
     ),
     [menu, setMenu] = useState(false);
   const { calm } = useVisual();
+  const [selectedAccount, setSelectedAccount] = useState(accountKey());
+  const accountList = useData<AccountInfo[]>("/accounts");
+  const activeAccounts = (accountList.data ?? []).filter((a) => a.enabled && a.supported);
+  const currentAccount = activeAccounts.find((a) => a.key === (selectedAccount || PRIMARY_ACCOUNT)) ?? activeAccounts[0];
+  const modules = currentAccount?.modules;
+  const visibleNavigation = navigation.filter(([id]) => !modules || ((id !== "growth" || modules.growth) && (id !== "instagram" || modules.instagram) && ((id !== "trends" && id !== "ideas") || modules.research)));
+  function switchAccount(next: string) {
+    const value = next === PRIMARY_ACCOUNT ? "" : next;
+    setAccountKey(value);
+    setSelectedAccount(value);
+  }
+  useEffect(() => {
+    // A stored key that is no longer active falls back to the primary account.
+    if (accountList.data && selectedAccount && !activeAccounts.some((a) => a.key === selectedAccount)) switchAccount("");
+  }, [accountList.data, selectedAccount]);
+  // A primitive key, so a refetched account list with the same modules does not re-run the redirect.
+  const visibleKey = visibleNavigation.map(([id]) => id).join(",");
+  useEffect(() => {
+    if (modules && !visibleKey.split(",").includes(page)) navigate("today");
+  }, [visibleKey, page]);
   const sidebarRef = useRef<HTMLElement>(null),
     menuRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -212,16 +233,32 @@ function Studio() {
           </span>
         </button>
         <div className="workspace">
-          <span className="avatar">m</span>
+          <span className="avatar">{(currentAccount?.handle || "mimiao.crm").slice(0, 1)}</span>
           <div>
-            @mimiao.crm<small>Ваше пространство</small>
+            @{currentAccount?.handle || "mimiao.crm"}
+            <small>{activeAccounts.length > 1 ? currentAccount?.label ?? "Threads" : "Ваше пространство"}</small>
           </div>
           <span
             className={`dot ${threadsReady ? "green" : ""}`}
           />
         </div>
+        {activeAccounts.length > 1 && (
+          <label className="account-switch">
+            <span>Аккаунт</span>
+            <select
+              value={selectedAccount || PRIMARY_ACCOUNT}
+              onChange={(e) => switchAccount(e.target.value)}
+            >
+              {activeAccounts.map((a) => (
+                <option key={a.key} value={a.key}>
+                  {a.label} · @{a.handle}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <nav aria-label="Разделы студии">
-          {navigation.map(([id, label, Icon]) => (
+          {visibleNavigation.map(([id, label, Icon]) => (
             <button
               key={id}
               aria-current={page === id ? "page" : undefined}
@@ -322,7 +359,7 @@ function Studio() {
           <Suspense fallback={<Busy />}>
             <AnimatePresence mode="wait" initial={false}>
               <motion.div
-                key={page}
+                key={`${selectedAccount}:${page}`}
                 className="page-view"
                 initial={{ opacity: 0, y: calm ? 0 : 10 }}
                 animate={{ opacity: 1, y: 0 }}

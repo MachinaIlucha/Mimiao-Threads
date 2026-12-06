@@ -1,5 +1,6 @@
 import type { SQL } from 'drizzle-orm';
 import { sql,transaction } from '../db.js';
+import { lockKey } from '../account.js';
 import { nextDraftTime } from '../domain/draft-time.js';
 import { POSTS_PER_DAY, DAYS_PER_WEEK } from '../../shared/cadence.js';
 
@@ -12,7 +13,7 @@ export async function occupiedPostTimes(query:Query,excludeId?:string):Promise<s
 /** Idempotent startup repair; existing timestamps, text and statuses stay intact. */
 export async function assignMissingDraftTimes(){
  return transaction(async tx=>{
-  await tx(sql`SELECT pg_advisory_xact_lock(7319402)`);
+  await tx(sql`SELECT pg_advisory_xact_lock(${lockKey(7319402)}::bigint)`);
   const missing=await tx(sql`SELECT * FROM posts WHERE root_id IS NULL AND status='draft' AND scheduled_at IS NULL ORDER BY (topic LIKE 'Закреплённый пост%') DESC,created_at DESC,id FOR UPDATE`);
   if(!missing.length)return [];
   const [settings]=await tx(sql`SELECT value FROM settings WHERE id=1`);

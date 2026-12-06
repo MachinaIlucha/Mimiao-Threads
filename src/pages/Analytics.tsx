@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Download, RefreshCw, ArrowUpRight } from "lucide-react";
 import type { Post, Metric } from "../../shared/types";
 import { labels } from "../../shared/types";
-import { useData, useAction, number, time } from "../api";
+import { useData, useAction, number, time, accountHref } from "../api";
 import { PageHeading, Empty, Busy, ErrorMessage } from "../components";
 import { Editor } from "./editor/Editor";
 export function Analytics() {
@@ -45,7 +45,7 @@ export function Analytics() {
         title="Что приносит результат"
         description="Сравниваем посты одного возраста. Отделяем живые обсуждения от случайного охвата."
       >
-        <a className="button" href="/api/export.csv">
+        <a className="button" href={accountHref("/api/export.csv")}>
           <Download size={16} /> CSV
         </a>
         <button

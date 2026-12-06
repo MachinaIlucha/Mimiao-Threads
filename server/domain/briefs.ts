@@ -1,7 +1,8 @@
 import { DateTime } from 'luxon';
 import type { Format } from '../../shared/formats.js';
-import { OPENINGS, ENDINGS, openingOf, endingOf, type Opening, type Ending } from './patterns.js';
-import { THEMES, themeByKey, type Theme, type ThemeAngle, type Audience } from './themes.js';
+import { OPENINGS, ENDINGS, type Opening, type Ending } from './patterns.js';
+import { pack } from '../packs/index.js';
+import { type Theme, type ThemeAngle, type Audience } from './themes.js';
 import { stableHash } from './stable-hash.js';
 
 export interface Brief {
@@ -92,20 +93,21 @@ function pick<T extends string>(options: readonly T[], banned: readonly T[], rot
 
 export function buildBriefs(input: BriefInput): Brief[] {
   const dayPosts = input.dayPosts ?? [], evidenceIds = input.evidenceIds ?? [];
+  const p = pack();
   const { themes, angles } = lastUse(input.usage);
   const dayTotal = Math.max(input.formats.length + dayPosts.length, 1);
   const openCount = new Map<Opening, number>(), endCount = new Map<Ending, number>();
   for (const post of dayPosts) {
-    const o = openingOf(post.text), e = endingOf(post.text);
+    const o = p.openingOf(post.text), e = p.endingOf(post.text);
     openCount.set(o, (openCount.get(o) ?? 0) + 1);
     endCount.set(e, (endCount.get(e) ?? 0) + 1);
   }
-  let previousOpening: Opening | null = dayPosts.length ? openingOf(dayPosts[dayPosts.length - 1].text) : null;
+  let previousOpening: Opening | null = dayPosts.length ? p.openingOf(dayPosts[dayPosts.length - 1].text) : null;
   const chosen = new Set<string>();
   let productIndex = 0;
   const briefs: Brief[] = [];
   input.formats.forEach((format, index) => {
-    const compatible = THEMES.filter(t => t.formats.includes(format));
+    const compatible = p.themes.filter(t => t.formats.includes(format));
     if (!compatible.length) throw new Error(`No theme supports the ${format} format`);
     const fresh = compatible.filter(t => !chosen.has(t.key));
     const theme = rankThemes(fresh.length ? fresh : compatible, input.day, themes)[0];
@@ -132,11 +134,12 @@ export function buildBriefs(input: BriefInput): Brief[] {
 export function withNextAngle(brief: Brief, usage: readonly ThemeUse[], day: string, tried: readonly { theme: string; angle: string }[]): Brief {
   const { themes, angles } = lastUse(usage);
   const exclude = new Set(tried.map(t => `${t.theme}|${t.angle}`));
-  const current = themeByKey(brief.theme);
+  const p = pack();
+  const current = p.themeByKey(brief.theme);
   const same = current ? rankAngles(current, day, angles, exclude) : [];
   if (same.length) return { ...brief, angle: same[0].key };
   const triedThemes = new Set([brief.theme, ...tried.map(t => t.theme)]);
-  for (const theme of rankThemes(THEMES.filter(t => t.formats.includes(brief.format) && !triedThemes.has(t.key)), day, themes)) {
+  for (const theme of rankThemes(p.themes.filter(t => t.formats.includes(brief.format) && !triedThemes.has(t.key)), day, themes)) {
     const angle = rankAngles(theme, day, angles, exclude)[0];
     if (angle) return { ...brief, theme: theme.key, angle: angle.key, audience: theme.audience };
   }

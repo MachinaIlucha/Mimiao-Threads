@@ -1,14 +1,19 @@
-export const threadsUsername = 'mimiao.crm';
+import { currentAccount } from '../account.js';
 export const threadsHome = 'https://www.threads.com/';
-export const threadsProfile = `${threadsHome}@${threadsUsername}`;
+export const THREADS_HOSTS: readonly string[] = ['www.threads.com','threads.com','www.threads.net','threads.net'];
+/** Threads handle of the current account, without @. */
+export function threadsHandle(): string { return currentAccount().handle; }
+/** Threads profile URL of an account (the current one by default). */
+export function threadsProfileUrl(handle: string = threadsHandle()): string { return `${threadsHome}@${handle}`; }
+const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export const normalizeText = (text:string) => text.replace(/\s+/gu,' ').trim();
 export interface BrowserPostEvidence { url:string; text:string; timestamp:string; images:number }
 
-export function postUrl(value:string):string|null {
+export function postUrl(value:string, handle:string = threadsHandle()):string|null {
  try {
   const url=new URL(value,threadsHome);
-  if(!['www.threads.com','threads.com','www.threads.net','threads.net'].includes(url.hostname)||url.protocol!=='https:'||url.username||url.password||url.port)return null;
-  if(!/^\/@mimiao\.crm\/post\/[A-Za-z0-9_-]+\/?$/.test(url.pathname))return null;
+  if(!THREADS_HOSTS.includes(url.hostname)||url.protocol!=='https:'||url.username||url.password||url.port)return null;
+  if(!handle||!new RegExp(`^/@${escapeRegex(handle)}/post/[A-Za-z0-9_-]+/?$`).test(url.pathname))return null;
   return `${threadsHome}${url.pathname.slice(1).replace(/\/$/,'')}`;
  }catch{return null;}
 }

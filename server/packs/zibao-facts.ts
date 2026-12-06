@@ -1,0 +1,15 @@
+// Zibao product facts for settings.knowledge. Source: the published store listings (App Store and Google Play, en-US). No prices.
+export const ZIBAO_KNOWLEDGE_EN = `Zibao is a mobile app for learning Chinese and preparing for HSK. It turns the things around you into Chinese words: you photograph an object and get a word sticker with characters, pinyin and a natural voice. Characters are simplified. It is for learners from zero to intermediate.
+Four steps. Catch a word: point the camera at an object; it is cut out on the phone, even with no network. Read it: short stories at your level with pinyin over every word. Write it: stroke by stroke in a 田字格 practice square, with copybooks where the help fades. Keep it: spaced review that adapts to you and is never limited.
+HSK preparation: words and characters of the 2025 HSK syllabus, levels 1 to 9, a path to your exam date, grammar points with examples, and a timed mock exam in Plus.
+Also in the app: an offline dictionary of more than 100,000 words with lookup by drawing, a pinyin chart and tone drills, import from Anki, Pleco or a spreadsheet, export to Anki, traditional characters as an optional download, home-screen widgets, and an interface in 12 languages.
+Free and Plus: free to start, no banners. Plus removes the daily sticker limit and adds stories from your own words, the mock exam and more. When Plus ends, nothing you made is deleted.
+Website: https://zibao.app
+Author of the account: the maker of Zibao. Any other claim about the app needs the owner's confirmation.`;
+export const ZIBAO_KNOWLEDGE_UK = `Zibao це мобільний застосунок для вивчення китайської та підготовки до HSK. Він перетворює речі навколо вас на китайські слова: ви фотографуєте предмет і отримуєте наліпку зі словом, ієрогліфами, піньїнем і природним голосом. Ієрогліфи спрощені. Застосунок для тих, хто вчить мову від нуля до середнього рівня.
+Чотири кроки. Упіймати слово: наведіть камеру на предмет; його вирізає сам телефон, навіть без мережі. Прочитати: короткі історії за вашим рівнем із піньїнем над кожним словом. Написати: штрих за штрихом у квадраті 田字格, з прописами, де підказок поступово меншає. Зберегти: інтервальне повторення, що підлаштовується під вас і ніколи не обмежене.
+Підготовка до HSK: слова й ієрогліфи програми HSK 2025 року, рівні від 1 до 9, шлях до дати іспиту, граматичні теми з прикладами та пробний іспит на час у Plus.
+Також у застосунку: офлайн-словник понад 100 000 слів із пошуком за малюнком, таблиця піньїню та вправи на тони, імпорт з Anki, Pleco чи таблиці, експорт в Anki, традиційні ієрогліфи як окреме завантаження, віджети на головному екрані та інтерфейс 12 мовами.
+Безкоштовно й Plus: почати можна безкоштовно, без банерів. Plus прибирає денний ліміт наліпок і додає історії з ваших власних слів, пробний іспит та інше. Коли Plus закінчується, нічого зробленого вами не видаляється.
+Сайт: https://zibao.app
+Автор акаунта: розробник Zibao. Будь-яке інше твердження про застосунок потребує підтвердження власника.`;

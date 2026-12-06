@@ -4,16 +4,19 @@ import type { Page, Locator } from 'playwright';
 import type { Post } from '../../shared/types.js';
 import { config } from '../config.js';
 import { sql,one } from '../db.js';
+import { asRoot } from '../account.js';
 import { AppError } from '../errors.js';
 import { withBrowser,assertOwnAccount,setBrowserStatus } from './session.js';
-import { threadsProfile,threadsUsername,postUrl,matchingPublication,composerTextMatches,type BrowserPostEvidence } from './evidence.js';
+import { threadsHandle,threadsProfileUrl,postUrl,matchingPublication,composerTextMatches,type BrowserPostEvidence } from './evidence.js';
 import { topicFor, isValidTopic } from '../domain/topics.js';
 import { waitForPublication } from './confirmation.js';
+import { pack } from '../packs/index.js';
+export { COMPOSER_SAMPLE } from '../packs/mimiao-text.js';
 import { event } from '../services/state.js';
 
 // Read only rendered DOM. No private endpoints, intercepted tokens or undocumented APIs.
 export async function readProfilePosts(page:Page):Promise<BrowserPostEvidence[]>{
- return page.evaluate(()=>{
+ return page.evaluate((handle:string)=>{
   const result:{url:string;text:string;timestamp:string;images:number}[]=[];
   const readText=(node:Node):string=>{
    if(node.nodeType===3)return node.textContent||'';
@@ -23,7 +26,7 @@ export async function readProfilePosts(page:Page):Promise<BrowserPostEvidence[]>
    if(element.tagName==='BR')return '\n';
    return Array.from(node.childNodes).map(readText).join('');
   };
-  for(const link of document.querySelectorAll<HTMLAnchorElement>('a[href*="/@mimiao.crm/post/"]')){
+  for(const link of document.querySelectorAll<HTMLAnchorElement>(`a[href*="/@${handle}/post/"]`)){
    const time=link.querySelector('time[datetime]');if(!time)continue;
    let card:HTMLElement|null=link.parentElement;
    for(let depth=0;card&&depth<12;depth++,card=card.parentElement){
@@ -35,17 +38,17 @@ export async function readProfilePosts(page:Page):Promise<BrowserPostEvidence[]>
     const textBlocks=Array.from(card.querySelectorAll<HTMLElement>('[dir="auto"]'))
      .filter(e=>e.getClientRects().length>0&&!e.closest('a,button,[role="button"],time')&&!e.querySelector('time')&&!e.parentElement?.closest('[dir="auto"]'))
      .map(e=>readText(e).trim()).filter(Boolean);
-    result.push({url:link.href,text:textBlocks.join('\n'),timestamp:time.getAttribute('datetime')||'',images:Array.from(card.querySelectorAll('img')).filter(i=>!i.alt.includes('profile picture')&&!i.closest('a[href="/@mimiao.crm"]')).length});
+    result.push({url:link.href,text:textBlocks.join('\n'),timestamp:time.getAttribute('datetime')||'',images:Array.from(card.querySelectorAll('img')).filter(i=>!i.alt.includes('profile picture')&&!i.closest(`a[href="/@${handle}"]`)).length});
     break;
    }
   }
   return result;
- });
+ },threadsHandle());
 }
-async function attachments(ids:string[]){
+export async function attachments(ids:string[]){
  const files:string[]=[];
  for(const id of ids){
-  const media=await one(sql`SELECT storage_name FROM media WHERE id=${id}::uuid`);
+  const media=await asRoot(()=>one(sql`SELECT storage_name FROM media WHERE id=${id}::uuid`));
   if(!media||path.basename(media.storage_name)!==media.storage_name)throw new AppError(409,'Прикреплённое фото отсутствует');
   const file=path.join(config.mediaDir,media.storage_name);
   if(!(await stat(file).catch(()=>null))?.isFile())throw new AppError(409,'Прикреплённое фото отсутствует на диске');
@@ -53,12 +56,15 @@ async function attachments(ids:string[]){
  }
  return files;
 }
-export async function openOwnProfile(page:Page){
- await page.goto(threadsProfile,{waitUntil:'domcontentloaded'});
+export async function openOwnProfile(page:Page,{allowEmpty=false}:{allowEmpty?:boolean}={}){
+ const handle=threadsHandle();
+ await page.goto(threadsProfileUrl(handle),{waitUntil:'domcontentloaded'});
  await assertOwnAccount(page);
  await page.getByRole('button',{name:/^Edit profile$|^Редактировать профиль$|^Редагувати профіль$/}).waitFor();
- // This established account has posts. Do not mistake a loading feed for an empty baseline.
- await page.locator('a[href*="/@mimiao.crm/post/"] time[datetime]').first().waitFor({timeout:30000});
+ // An established account has posts: do not mistake a loading feed for an empty baseline. A new account may have none yet.
+ const firstPost=page.locator(`a[href*="/@${handle}/post/"] time[datetime]`).first();
+ if(allowEmpty)await firstPost.waitFor({timeout:8000}).catch(()=>undefined);
+ else await firstPost.waitFor({timeout:30000});
 }
 /** Best effort: picks the topic in the composer. A post without a topic still goes out, so every failure clears the
  * field and returns false. Uses only calls the Camoufox bridge supports: locator, first, count, fill, waitFor, click, evaluate. */
@@ -105,17 +111,18 @@ export async function openComposer(page:Page){
 }
 export async function publishInBrowser(post:Post,beforeSend:(baseline:string[],sentAt:string)=>Promise<void>):Promise<BrowserPostEvidence&{topic?:string|null}>{
  const files=await attachments(post.media_ids);
+ const fresh=!(await one(sql`SELECT 1 AS found FROM posts WHERE status='published' AND root_id IS NULL LIMIT 1`));
  return withBrowser(async page=>{
-  await openOwnProfile(page);
+  await openOwnProfile(page,{allowEmpty:fresh});
   const before=await readProfilePosts(page);
-  if(!before.some(p=>p.text.trim()))throw new AppError(409,'Не удалось прочитать карточки профиля. Публикация остановлена до проверки интерфейса Threads.');
+  if(!fresh&&!before.some(p=>p.text.trim()))throw new AppError(409,'Не удалось прочитать карточки профиля. Публикация остановлена до проверки интерфейса Threads.');
   // Capture every visible permalink, including cards whose text structure has changed.
-  const baseline=(await page.locator('a[href*="/@mimiao.crm/post/"]').evaluateAll(els=>els.map(e=>(e as HTMLAnchorElement).href))).map(postUrl).filter((x):x is string=>!!x);
+  const baseline=(await page.locator(`a[href*="/@${threadsHandle()}/post/"]`).evaluateAll(els=>els.map(e=>(e as HTMLAnchorElement).href))).map(u=>postUrl(u)).filter((x):x is string=>!!x);
   if(before.some(p=>p.text.replace(/\s+/gu,' ').trim()===post.text.replace(/\s+/gu,' ').trim()))throw new AppError(409,'Такой текст уже виден в профиле. Проверьте, не опубликован ли пост вручную.');
   await openComposer(page);
   const dialog=page.getByRole('dialog');
   await dialog.waitFor();
-  await dialog.getByText(threadsUsername,{exact:true}).waitFor();
+  await dialog.getByText(threadsHandle(),{exact:true}).waitFor();
   const topic=topicFor(post),topicChosen=await chooseTopic(page,dialog,topic);
   const editor=dialog.getByRole('textbox');
   if(await editor.count()!==1)throw new AppError(409,'В редакторе несколько частей треда. Нужна ручная проверка.');
@@ -137,7 +144,7 @@ export async function publishInBrowser(post:Post,beforeSend:(baseline:string[],s
   await beforeSend(baseline,sentAt); // Durable sending state BEFORE the only final click.
   await send.click({timeout:15000});
   await dialog.waitFor({state:'hidden',timeout:60000});
-  await openOwnProfile(page);
+  await openOwnProfile(page,{allowEmpty:fresh});
   const match=await waitForPublication(()=>readProfilePosts(page),post.text,baseline,sentAt,files.length);
   if(!match)throw new AppError(409,'Отправка выполнена, но результат ещё не подтверждён. Повторная отправка заблокирована.');
   return {...match,topic:topicChosen?topic:null};
@@ -158,10 +165,10 @@ export async function reconcileBrowserBatch(attempts:{post:Post;baseline:string[
   // Gather once for the entire batch; no composer or Post click is involved.
   for(let round=0;round<12;round++){
    for(const item of await readProfilePosts(page))seen.set(item.url,item);
-   await page.evaluate(()=>{
-    const links=Array.from(document.querySelectorAll('a[href*="/@mimiao.crm/post/"]')).filter(a=>a.querySelector('time[datetime]'));
+   await page.evaluate((handle:string)=>{
+    const links=Array.from(document.querySelectorAll(`a[href*="/@${handle}/post/"]`)).filter(a=>a.querySelector('time[datetime]'));
     links.at(-1)?.scrollIntoView({block:'end'});
-   });
+   },threadsHandle());
    await new Promise(resolve=>setTimeout(resolve,750));
   }
   const results=new Map<string,BrowserPostEvidence>();
@@ -176,24 +183,23 @@ export async function reconcileBrowserBatch(attempts:{post:Post;baseline:string[
 export async function browserPublishError(){
  await setBrowserStatus('attention','Операция остановлена. Проверьте журнал и браузер сервера; повторная отправка неизвестного результата запрещена.');
 }
-export const COMPOSER_SAMPLE='Репетиторка розповіла: учень знову переніс урок за годину 😅\n\nЦе перевірка введення тексту.\n\nЦей текст не публікується.';
 export async function discardComposer(page:Page){
  // Never matches Post: only Cancel and the discard confirmation are clicked.
  await page.getByRole('dialog').getByRole('button',{name:/^Cancel$|^Отмена$|^Скасувати$/}).click({timeout:5000}).catch(()=>{});
  await page.getByRole('button',{name:/^Discard$|^Don['’]t save$|^Удалить$|^Не сохранять$|^Видалити$|^Не зберігати$/}).first().click({timeout:5000}).catch(()=>{});
- await page.goto(threadsProfile,{waitUntil:'domcontentloaded'}).catch(()=>{});
+ await page.goto(threadsProfileUrl(),{waitUntil:'domcontentloaded'}).catch(()=>{});
 }
 /** Types text into a new-thread composer, reads it back and discards it. Never clicks Post. */
-export async function composerDryRun(text=COMPOSER_SAMPLE):Promise<{ok:boolean;typed:string}>{
+export async function composerDryRun(text=pack().samples.composer):Promise<{ok:boolean;typed:string}>{
  return withBrowser(async page=>{
-  await openOwnProfile(page);
+  await openOwnProfile(page,{allowEmpty:true});
   let opened=false;
   try{
    await openComposer(page);
    opened=true;
    const dialog=page.getByRole('dialog');
    await dialog.waitFor();
-   await dialog.getByText(threadsUsername,{exact:true}).first().waitFor();
+   await dialog.getByText(threadsHandle(),{exact:true}).first().waitFor();
    const editor=dialog.getByRole('textbox');
    if(await editor.count()!==1)throw new AppError(409,'В редакторе несколько частей треда. Нужна ручная проверка.');
    await editor.fill(text);

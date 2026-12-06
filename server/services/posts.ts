@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { POSTS_PER_DAY, DAYS_PER_WEEK } from '../../shared/cadence.js';
 import { sql, rows, one, transaction } from '../db.js';
+import { asRoot, lockKey } from '../account.js';
 import { AppError } from '../errors.js';
 import { settings, event } from './state.js';
 import { checkText } from '../domain/editorial.js';
@@ -11,7 +12,7 @@ export const postInput=z.object({evidence_id:z.string().uuid().nullable().option
 export async function savePost(raw:unknown,id?:string) {
  const data=postInput.parse(raw),s=await settings();
  if(new Set(data.media_ids).size!==data.media_ids.length)throw new AppError(400,'Изображения не должны повторяться');
- for(const mediaId of data.media_ids)if(!await one(sql`SELECT id FROM media WHERE id=${mediaId}::uuid`))throw new AppError(400,'Изображение не найдено');
+ for(const mediaId of data.media_ids)if(!await asRoot(()=>one(sql`SELECT id FROM media WHERE id=${mediaId}::uuid`)))throw new AppError(400,'Изображение не найдено');
  if(data.status==='scheduled'){
   const history=await rows(sql`SELECT text FROM posts WHERE status IN ('published','scheduled') AND (${id||null}::uuid IS NULL OR id<>${id||null}::uuid) AND created_at>now()-interval '90 days'`);
   const errors=checkText(data.text,s,history.map(p=>p.text));
@@ -20,7 +21,7 @@ export async function savePost(raw:unknown,id?:string) {
   if(data.expires_at&&new Date(data.expires_at)<=new Date(data.scheduled_at))throw new AppError(400,'Тема устареет до публикации');
  }
  const post=await transaction(async tx=>{
-  await tx(sql`SELECT pg_advisory_xact_lock(7319402)`);
+  await tx(sql`SELECT pg_advisory_xact_lock(${lockKey(7319402)}::bigint)`);
   let old:Post|undefined;
   if(id){ old=(await tx<Post>(sql`SELECT * FROM posts WHERE id=${id}::uuid FOR UPDATE`))[0];if(!old)throw new AppError(404,'Пост не найден');
    if(['published','publishing','unknown'].includes(old.status))throw new AppError(409,'Эту публикацию уже нельзя изменить');

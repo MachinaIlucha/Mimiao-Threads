@@ -1,8 +1,8 @@
 import { withBrowser, assertOwnAccount } from './session.js';
-import { threadsHome, threadsProfile } from './evidence.js';
+import { threadsHome, threadsProfileUrl } from './evidence.js';
 // The Camoufox adapter (camoufox.ts) has no timeout or mouse helpers: wait in Node and scroll inside the page.
 const pause=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
-export interface ListedInsight { shortcode: string; views: number; likes: number; replies: number; reposts: number; shares: number }
+export interface ListedInsight { shortcode: string; views: number; likes: number; replies: number; reposts: number; shares: number | null }
 /** Runs inside the page through page.evaluate: it must not reference anything outside its own body. */
 export function readInsightRows(): ListedInsight[] {
   const count = (raw: string): number | null => {
@@ -65,7 +65,7 @@ export function parseFollowers(text: string): number | null {
 }
 export async function readFollowerCount(): Promise<number | null> {
   return withBrowser(async page => {
-    await page.goto(threadsProfile, { waitUntil: 'domcontentloaded' });
+    await page.goto(threadsProfileUrl(), { waitUntil: 'domcontentloaded' });
     await assertOwnAccount(page);
     await page.getByText(/followers?$/i).first().waitFor({ timeout: 15000 }).catch(() => undefined);
     return parseFollowers(await page.evaluate(() => document.body.innerText));

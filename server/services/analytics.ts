@@ -5,7 +5,8 @@ import { checkpointHours, today } from '../domain/schedule.js';
 import { heartbeat, event } from './state.js';
 import { config } from '../config.js';
 import { browserCheckpoint } from '../browser/insights.js';
-import { readInsightsList, readFollowerCount, type ListedInsight } from '../browser/insights-list.js';
+import type { ListedInsight } from '../browser/insights-list.js';
+import { platform } from '../platforms/index.js';
 import { safeMessage } from '../errors.js';
 const metricNames=['views','likes','replies','reposts','quotes','shares'] as const;
 export async function importHistory() {
@@ -41,19 +42,18 @@ export async function collectMetrics() {
  await rows(sql`INSERT INTO account_metrics(day,followers,profile_views,clicks) VALUES(${today()},${followers},${views},${JSON.stringify(clicks)}::jsonb) ON CONFLICT(day) DO UPDATE SET followers=COALESCE(EXCLUDED.followers,account_metrics.followers),profile_views=COALESCE(EXCLUDED.profile_views,account_metrics.profile_views),clicks=COALESCE(EXCLUDED.clicks,account_metrics.clicks),measured_at=now()`);
  await heartbeat('metrics');
 }
-const shortcodeOf=(permalink:string)=>permalink.split('/post/')[1]?.split(/[/?]/)[0]??'';
 export async function collectBrowserMetrics() {
  let listed:ListedInsight[];
  // A deep scan once an hour keeps older posts measured; other runs read only the newest rows.
- try{listed=await readInsightsList(new Date().getMinutes()<15?120:20);}
+ try{listed=await platform().readMetrics(new Date().getMinutes()<15?120:20);}
  catch(error){await event('metrics','warning','Список статистики Threads недоступен. Нулевые значения не подставлены.',{reason:safeMessage(error)});await heartbeat('metrics');return;}
  const posts=await rows<{id:string;permalink:string;published_at:string}>(sql`SELECT id,permalink,published_at FROM posts WHERE status='published' AND permalink IS NOT NULL AND root_id IS NULL AND published_at>now()-interval '60 days'`);
- const byCode=new Map(posts.map(p=>[shortcodeOf(p.permalink),p]));
+ const byCode=new Map(posts.map(p=>[platform().postCode(p.permalink)??'',p]));
  let collected=0;
  for(const item of listed){
   const post=byCode.get(item.shortcode);if(!post)continue;
   const age=(Date.now()-Date.parse(post.published_at))/3600_000;
-  const raw=JSON.stringify({source:'threads insights list',...item});
+  const raw=JSON.stringify({source:platform().key==='x'?'x profile timeline':'threads insights list',...item});
   await rows(sql`INSERT INTO metrics(post_id,checkpoint,source,age_hours,views,likes,replies,reposts,shares,raw) VALUES(${post.id}::uuid,'current','browser',${age},${item.views},${item.likes},${item.replies},${item.reposts},${item.shares},${raw}::jsonb)
    ON CONFLICT(post_id,checkpoint,source) DO UPDATE SET measured_at=now(),age_hours=EXCLUDED.age_hours,views=EXCLUDED.views,likes=EXCLUDED.likes,replies=EXCLUDED.replies,reposts=EXCLUDED.reposts,shares=EXCLUDED.shares,raw=EXCLUDED.raw`);
   const checkpoint=browserCheckpoint(age);
@@ -61,7 +61,7 @@ export async function collectBrowserMetrics() {
   collected++;
  }
  if(!await one(sql`SELECT day FROM account_metrics WHERE day=${today()}::date AND followers IS NOT NULL`)){
-  try{const followers=await readFollowerCount();if(followers!==null)await rows(sql`INSERT INTO account_metrics(day,followers) VALUES(${today()}::date,${followers}) ON CONFLICT(day) DO UPDATE SET followers=EXCLUDED.followers,measured_at=now()`);}
+  try{const followers=await platform().readFollowerCount();if(followers!==null)await rows(sql`INSERT INTO account_metrics(day,followers) VALUES(${today()}::date,${followers}) ON CONFLICT(day) DO UPDATE SET followers=EXCLUDED.followers,measured_at=now()`);}
   catch{await event('metrics','warning','Число подписчиков в браузере недоступно');}
  }
  if(collected)await event('metrics','success',`Собраны браузерные замеры: ${collected}`);

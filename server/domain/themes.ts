@@ -1,7 +1,7 @@
 import type { Format } from '../../shared/formats.js';
 
 /** Who the post speaks to; drives the address the writer may use. */
-export type Audience = 'tutor' | 'school' | 'both';
+export type Audience = 'tutor' | 'school' | 'both' | 'learner' | 'exam';
 export interface ThemeAngle { key: string; seed: string }
 export interface Theme {
   /** Stable id stored in posts.theme. Never rename a key once it is in use. */

@@ -1,6 +1,7 @@
 """Pinned CPM 0.6.0 integration. No Meta credentials, login attempts or retries."""
 import asyncio
 import hmac
+import json
 import os
 import re
 from contextlib import asynccontextmanager
@@ -28,16 +29,26 @@ from camoufox_pm.core import auth
 KEY = os.environ["CAMOUFOX_STUDIO_KEY"]
 if len(KEY) < 32:
     raise RuntimeError("CAMOUFOX_STUDIO_KEY must contain at least 32 characters")
+# Legacy single-profile file: it keeps naming the "mimiao" profile so production keeps its login.
 PROFILE_FILE = Path(os.environ.get("STUDIO_PROFILE_FILE", "/data/studio-profile-id"))
+PROFILES_FILE = Path(os.environ.get("STUDIO_PROFILES_FILE", "/data/studio-profiles.json"))
 MEDIA_ROOT = Path(os.environ.get("MEDIA_DIR", "/app/data/media")).resolve()
+PROFILE_KEY = re.compile(r"^[a-z0-9-]{1,40}$")
+STUDIO_PROFILES = [key.strip() for key in os.environ.get("STUDIO_PROFILES", "mimiao").split(",") if key.strip()]
+if "mimiao" not in STUDIO_PROFILES or len(set(STUDIO_PROFILES)) != len(STUDIO_PROFILES) or not all(PROFILE_KEY.fullmatch(key) for key in STUDIO_PROFILES):
+    raise RuntimeError("STUDIO_PROFILES must list unique lowercase profile keys and include mimiao")
+MAX_OPEN_PROFILES = int(os.environ.get("STUDIO_MAX_OPEN_PROFILES", "1"))
+if MAX_OPEN_PROFILES < 1:
+    raise RuntimeError("STUDIO_MAX_OPEN_PROFILES must be at least 1")
+ALLOWED_HOSTS = {"www.threads.com", "threads.com", "www.threads.net", "threads.net", "x.com", "www.x.com", "twitter.com", "www.twitter.com"}
 lock = asyncio.Lock()
-profile_id = ""
-selected_page = None
+profiles: dict[str, str] = {}  # Studio profile key -> CPM profile id
+pages: dict[str, object] = {}  # Studio profile key -> the one page Studio drives in it
+recent: list[str] = []  # Studio profile keys, least recently used first
 
 
 @asynccontextmanager
 async def lifespan(application):
-    global profile_id
     async with manager_lifespan(application):
         storage = get_storage_manager()
         password = os.environ.pop("CPM_OWNER_PASSWORD", "")
@@ -49,19 +60,30 @@ async def lifespan(application):
                 actor=Principal("system"),
             )
         manager = get_profile_manager()
-        if PROFILE_FILE.exists():
-            profile_id = PROFILE_FILE.read_text().strip()
-            if not await manager.get_profile(profile_id):
-                raise RuntimeError("Studio profile is missing; refusing to choose another account")
-        else:
+        stored = json.loads(PROFILES_FILE.read_text()) if PROFILES_FILE.exists() else {}
+        if not isinstance(stored, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in stored.items()):
+            raise RuntimeError("Studio profile map is invalid")
+        if "mimiao" not in stored and PROFILE_FILE.exists():
+            stored["mimiao"] = PROFILE_FILE.read_text().strip()
+        for key in STUDIO_PROFILES:
+            if key in stored:
+                if not await manager.get_profile(stored[key]):
+                    raise RuntimeError(f"Studio profile {key} is missing; refusing to choose another account")
+                profiles[key] = stored[key]
+                continue
             profile = await manager.create_profile(
-                "Mimiao Threads", generate_fingerprint=False,
+                "Mimiao Threads" if key == "mimiao" else f"Studio {key}", generate_fingerprint=False,
                 browser_settings={"os": "linux", "languages": ["en-US", "en"],
                                   "window_width": 1280, "window_height": 900},
-                notes="Dedicated @mimiao.crm publishing profile. Do not delete while connected to Studio.",
+                notes=f"Dedicated Studio profile '{key}'. Do not delete while connected to Studio.",
             )
-            profile_id = profile.id
-            PROFILE_FILE.write_text(profile_id)
+            profiles[key] = profile.id
+        # Ids of profiles no longer listed are kept, so re-listing a key never picks another account.
+        stored.update(profiles)
+        PROFILES_FILE.write_text(json.dumps(stored, sort_keys=True))
+        PROFILES_FILE.chmod(0o600)
+        if not PROFILE_FILE.exists():
+            PROFILE_FILE.write_text(profiles["mimiao"])
             PROFILE_FILE.chmod(0o600)
         yield
 
@@ -71,6 +93,7 @@ app.router.lifespan_context = lifespan
 
 class Command(BaseModel):
     method: str
+    profile: str = Field(default="mimiao", pattern=r"^[a-z0-9-]{1,40}$")
     args: list = Field(default_factory=list, max_length=4)
     steps: list = Field(default_factory=list, max_length=8)
 
@@ -102,33 +125,46 @@ def media_files(files):
     return result
 
 
-async def page_for_profile():
-    global selected_page
+async def page_for_profile(key):
+    if key not in profiles:
+        raise HTTPException(400, "Unknown studio profile")
     manager = get_profile_manager()
-    if not manager.browser_sessions.is_running(profile_id):
+    sessions = manager.browser_sessions
+    profile_id = profiles[key]
+    if not sessions.is_running(profile_id):
+        # Memory is bounded: close the least recently used other Studio profiles first.
+        running = [k for k in recent if k != key and sessions.is_running(profiles[k])]
+        running += [k for k in profiles if k != key and k not in running and sessions.is_running(profiles[k])]
+        for other in running[: max(0, len(running) - (MAX_OPEN_PROFILES - 1))]:
+            await manager.close_browser(profiles[other])
+            pages.pop(other, None)
         # Opening a fresh profile does not navigate to Instagram or retry login.
         await manager.launch_browser(profile_id, headless=False, window_size="1280x900")
-        selected_page = None
-    session = manager.browser_sessions.active_sessions[profile_id]
-    context = session.camoufox.browser
-    if selected_page is None or selected_page.is_closed():
-        pages = context.pages
-        if len(pages) > 1:
+        pages.pop(key, None)
+    if key in recent:
+        recent.remove(key)
+    recent.append(key)
+    context = sessions.active_sessions[profile_id].camoufox.browser
+    page = pages.get(key)
+    if page is None or page.is_closed():
+        open_pages = context.pages
+        if len(open_pages) > 1:
             raise HTTPException(409, "Leave one tab open in the Studio profile")
-        selected_page = pages[0] if pages else await context.new_page()
-        selected_page.set_default_timeout(15000)
-        selected_page.set_default_navigation_timeout(45000)
-    return selected_page
+        page = open_pages[0] if open_pages else await context.new_page()
+        page.set_default_timeout(15000)
+        page.set_default_navigation_timeout(45000)
+        pages[key] = page
+    return page
 
 
 async def execute(page, command):
     method, args = command.method, decode(command.args)
     if method == "ensure":
-        return {"profile_id": profile_id}
-    # Navigation is limited to the ordinary Threads website.
+        return {"profile_id": profiles.get(command.profile, ""), "profile": command.profile}
+    # Navigation is limited to the ordinary Threads and X websites.
     if method == "goto" and not command.steps:
         url = urlsplit(args[0])
-        if url.scheme != "https" or url.hostname not in {"www.threads.com", "threads.com", "www.threads.net", "threads.net"} or url.username or url.port not in {None, 443}:
+        if url.scheme != "https" or url.hostname not in ALLOWED_HOSTS or url.username or url.port not in {None, 443}:
             raise HTTPException(400, "Unsupported navigation")
         await page.goto(args[0], **options(args[1]))
         return None
@@ -176,7 +212,7 @@ async def execute(page, command):
         await target.set_input_files(media_files(args[0]))
     elif method in {"evaluate", "evaluate_all"}:
         # Code comes only from the authenticated Studio worker, never from UI input.
-        return await getattr(target, method)(args[0])
+        return await getattr(target, method)(args[0], *args[1:2])
     elif method == "wait_for_function" and not command.steps:
         handle = await page.wait_for_function(args[0], arg=args[1], **options(args[2]))
         await handle.dispose()
@@ -195,7 +231,7 @@ async def command(request: Request, body: Command):
     async with lock:
         try:
             async with asyncio.timeout(90):
-                page = await page_for_profile()
+                page = await page_for_profile(body.profile)
                 result = await execute(page, body)
                 return {"url": page.url, "result": result}
         except HTTPException:

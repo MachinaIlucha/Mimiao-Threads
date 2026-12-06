@@ -1,4 +1,5 @@
 import type { Page } from 'playwright';
+import { THREADS_HOSTS } from './evidence.js';
 
 export interface BrowserCard { url:string; author:string; code:string; text:string; timestamp:string; likes:number|null; replies:number|null; reposts:number|null; shares:number|null; images:number }
 
@@ -22,7 +23,7 @@ export function parseFollowers(found:{text:string;title:string|null}|null):numbe
 export function postCode(permalink:string):string|null{
  try{
   const url=new URL(permalink);
-  if(!['www.threads.com','threads.com','www.threads.net','threads.net'].includes(url.hostname))return null;
+  if(!THREADS_HOSTS.includes(url.hostname))return null;
   const parts=url.pathname.split('/').filter(Boolean);
   return parts.length>=3&&parts[0]!.startsWith('@')&&parts[parts.length-2]==='post'?parts[parts.length-1]!:null;
  }catch{return null;}

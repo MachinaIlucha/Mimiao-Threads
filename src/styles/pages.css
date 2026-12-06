@@ -169,3 +169,10 @@ tbody tr:hover,tbody tr:focus-within { background: #e6aa5608; }
 .event-time { color: var(--muted); font-size: 12px; padding-top: 3px; }
 .event-list summary { font-size: 12px; padding: 5px 0; }
 .event-list details { margin: 5px 0; }
+
+.accounts-panel { margin-bottom: 24px; }
+.account-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 14px 0; border-top: 1px solid var(--line); }
+.account-row strong { min-width: 190px; }
+.account-row input { width: 200px; padding: 8px 10px; }
+.accounts-panel .error-text { color: var(--danger); }
+.account-row .hint,.account-row .error-text,.account-row .error { flex: 1 1 100%; margin: 0; }

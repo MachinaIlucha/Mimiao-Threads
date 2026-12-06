@@ -1,10 +1,10 @@
 import { withBrowser, assertOwnAccount } from './session.js';
-import { postUrl } from './evidence.js';
+import { postUrl,threadsHandle } from './evidence.js';
 // The Camoufox adapter (camoufox.ts) has no timeout or mouse helpers: wait in Node and scroll inside the page.
 const pause=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
 export interface FoundComment { url: string; username: string; text: string; publishedAt: string }
-/** Runs inside the page through page.evaluate: it must not reference anything outside its own body. */
-export function readReplyCards(): FoundComment[] {
+/** Runs inside the page through page.evaluate: it must not reference anything outside its own body. The page passes the account handle as the only argument. */
+export function readReplyCards(self: string): FoundComment[] {
   const result: FoundComment[] = [];
   // The first container is the post itself; every later one is a reply.
   for (const card of Array.from(document.querySelectorAll<HTMLElement>('div[data-pressable-container="true"]')).slice(1)) {
@@ -13,7 +13,7 @@ export function readReplyCards(): FoundComment[] {
     const path = (time.closest('a')?.getAttribute('href') ?? '').split(/[?#]/)[0];
     const match = /^\/@([\w.]+)\/post\/([A-Za-z0-9_-]+)\/?$/.exec(path);
     const publishedAt = time.getAttribute('datetime');
-    if (!match || !publishedAt || match[1] === 'mimiao.crm') continue;
+    if (!match || !publishedAt || match[1] === self) continue;
     const text = Array.from(card.querySelectorAll<HTMLElement>('span[dir="auto"]'))
       .filter(span => !span.closest('a') && !span.querySelector('a') && !span.closest('div[role="button"]') && !span.parentElement?.closest('span[dir="auto"]'))
       .map(span => {
@@ -37,6 +37,6 @@ export async function readComments(permalink: string): Promise<FoundComment[]> {
     await assertOwnAccount(page);
     await page.locator('div[data-pressable-container="true"]').first().waitFor({ timeout: 20000 });
     await pause(1500);
-    return page.evaluate(readReplyCards);
+    return page.evaluate(readReplyCards, threadsHandle());
   });
 }

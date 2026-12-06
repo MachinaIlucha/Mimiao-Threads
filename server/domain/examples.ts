@@ -30,8 +30,8 @@ export const SEED_EXAMPLES: Readonly<Record<Format, readonly Example[]>> = {
 };
 
 /** Up to `limit` example texts of `format`, never from the brief's own theme. Measured best posts win once there are enough of them. */
-export function examplesFor(format: Format, theme: string | null, limit = 2, measured?: Partial<Record<Format, readonly { text: string; theme: string | null }[]>>): string[] {
-  const pool = (measured?.[format] ?? []).filter(example => example.theme !== theme && !retellsNarrator(example.text));
+export function examplesFor(format: Format, theme: string | null, limit = 2, measured?: Partial<Record<Format, readonly { text: string; theme: string | null }[]>>, seeds: Readonly<Record<Format, readonly Example[]>> = SEED_EXAMPLES, retells: (text: string) => boolean = retellsNarrator): string[] {
+  const pool = (measured?.[format] ?? []).filter(example => example.theme !== theme && !retells(example.text));
   if (pool.length >= limit) return pool.slice(0, limit).map(example => example.text);
-  return SEED_EXAMPLES[format].filter(example => example.theme !== theme && !retellsNarrator(example.text)).slice(0, limit).map(example => example.text);
+  return seeds[format].filter(example => example.theme !== theme && !retells(example.text)).slice(0, limit).map(example => example.text);
 }

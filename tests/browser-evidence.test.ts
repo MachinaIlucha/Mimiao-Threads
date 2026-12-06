@@ -1,4 +1,5 @@
 import {describe,it,expect} from 'vitest';
+import {runWithAccount,PRIMARY} from '../server/account';
 import {matchingPublication,composerTextMatches,postUrl,type BrowserPostEvidence} from '../server/browser/evidence';
 const sentAt='2026-10-20T14:00:00Z';
 const post:BrowserPostEvidence={url:'https://www.threads.com/@mimiao.crm/post/Abc123',text:'Тест\nтексту',timestamp:'2026-10-20T14:00:10Z',images:2};
@@ -6,6 +7,15 @@ describe('browser publication evidence',()=>{
  it('accepts only the intended account and canonical Threads URLs',()=>{
   expect(postUrl(post.url+'?x=1')).toBe(post.url);
   for(const url of ['https://evil.com/@mimiao.crm/post/Abc','https://www.threads.com/@other/post/Abc','https://www.threads.com.evil.com/@mimiao.crm/post/Abc','https://user@www.threads.com/@mimiao.crm/post/Abc','http://www.threads.com/@mimiao.crm/post/Abc'])expect(postUrl(url)).toBeNull();
+ });
+ it('postUrl follows the current account handle',()=>{
+  const zibao={...PRIMARY,key:'zibao-threads',handle:'zibao.test',schema:'acct_zibao_threads',browserProfile:'zibao',lockSlot:2};
+  runWithAccount(zibao,()=>{
+   expect(postUrl('https://www.threads.com/@zibao.test/post/ABC')).toBe('https://www.threads.com/@zibao.test/post/ABC');
+   expect(postUrl('https://www.threads.com/@mimiao.crm/post/ABC')).toBeNull();
+  });
+  expect(postUrl('https://www.threads.com/@mimiao.crm/post/ABC')).toBe('https://www.threads.com/@mimiao.crm/post/ABC');
+  expect(postUrl('https://www.threads.com/@mimiaoXcrm/post/ABC')).toBeNull();
  });
  it('requires fresh, exact, uniquely matched evidence and all photos',()=>{
   expect(matchingPublication([post], 'Тест тексту',[],sentAt,2)?.url).toBe(post.url);

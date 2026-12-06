@@ -72,3 +72,12 @@ export function adjustedSequence(stats: readonly { format: Format; posts: number
   next[next.lastIndexOf(worst.format)] = best.format;
   return next;
 }
+/** Limits for X posts in X weighted characters (X allows 280; a Chinese character counts two). */
+export const X_FORMAT_LIMITS: Readonly<Record<Format, { min: number; max: number }>> = {
+  dilemma: { min: 60, max: 220 },
+  question: { min: 60, max: 240 },
+  story: { min: 140, max: 280 },
+  opinion: { min: 60, max: 240 },
+  useful: { min: 120, max: 280 },
+  product: { min: 100, max: 260 },
+};

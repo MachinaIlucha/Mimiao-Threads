@@ -16,14 +16,15 @@ function encode(value:unknown):unknown{
  if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,encode(v)]));
  return value;
 }
-export async function camoufoxPage():Promise<Page>{
+export async function camoufoxPage(profile:string):Promise<Page>{
+ if(!/^[a-z0-9-]{1,40}$/.test(profile))throw new AppError(409,'Некорректный профиль браузера');
  let currentUrl='about:blank';
  async function call(method:string,args:unknown[]=[],steps:Step[]=[]):Promise<any>{
   let response:Response;
   try{
    response=await fetch(`${config.camoufoxUrl}/studio/command`,{
     method:'POST',headers:{'Content-Type':'application/json','X-Studio-Key':config.camoufoxKey},
-    body:JSON.stringify(encode({method,args,steps})),signal:AbortSignal.timeout(95000)
+    body:JSON.stringify(encode({method,args,steps,profile})),signal:AbortSignal.timeout(95000)
    });
   }catch{
    // Never retry: a failed response may follow a successful Post click.
@@ -48,7 +49,7 @@ export async function camoufoxPage():Promise<Page>{
    isEnabled:()=>call('is_enabled',[],steps),
    click:(options?:unknown)=>call('click',[options||{}],steps),
    setInputFiles:(files:string[])=>call('set_input_files',[files],steps),
-   evaluateAll:(fn:Function)=>call('evaluate_all',[browserFunction(fn)],steps)
+   evaluateAll:(fn:Function,arg?:unknown)=>call('evaluate_all',arg===undefined?[browserFunction(fn)]:[browserFunction(fn),arg],steps)
   };
  }
  await call('ensure');
@@ -58,7 +59,7 @@ export async function camoufoxPage():Promise<Page>{
   getByRole:(...args:unknown[])=>locator([{method:'get_by_role',args}]),
   getByText:(...args:unknown[])=>locator([{method:'get_by_text',args}]),
   locator:(...args:unknown[])=>locator([{method:'locator',args}]),
-  evaluate:(fn:Function)=>call('evaluate',[browserFunction(fn)]),
+  evaluate:(fn:Function,arg?:unknown)=>call('evaluate',arg===undefined?[browserFunction(fn)]:[browserFunction(fn),arg]),
   waitForFunction:(fn:Function,arg:unknown,options?:unknown)=>call('wait_for_function',[browserFunction(fn),arg,options||{}])
  } as unknown as Page;
 }

@@ -1,4 +1,7 @@
 import type { Settings } from '../../shared/types.js';
+import { pack } from '../packs/index.js';
+import { currentAccount } from '../account.js';
+import { postLengthErrors } from '../../shared/text-length.js';
 export function normalized(text:string) { return text.toLocaleLowerCase('uk').replace(/[^\p{L}\p{N}\s]/gu,' ').replace(/\s+/g,' ').trim(); }
 export function similarity(a:string,b:string) {
  const grams=(s:string)=>{const w=normalized(s).split(' ');return new Set(w.length<3?w:w.slice(0,-2).map((_,i)=>w.slice(i,i+3).join(' ')));};
@@ -7,8 +10,8 @@ export function similarity(a:string,b:string) {
 export function checkText(text:string, settings:Pick<Settings,'forbidden'>,history:string[]=[]) {
  const errors:string[]=[];
  if(!text.trim()) errors.push('Текст пустой');
- if([...text].length>500) errors.push('Больше 500 символов');
- if(/[ыэъё]/i.test(text)) errors.push('Проверьте украинский язык');
+ errors.push(...postLengthErrors(currentAccount().platform,text));
+ errors.push(...pack().languageErrors(text));
  if(/(^|\n)\s*#{1,6}\s|\*\*/.test(text)) errors.push('Удалите Markdown-разметку');
  if(settings.forbidden.some(w=>normalized(text).includes(normalized(w))&&w.trim())) errors.push('Запрещённая формулировка');
  if(history.some(old=>similarity(text,old)>=0.6)) errors.push('Слишком похоже на предыдущую публикацию');

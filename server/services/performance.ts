@@ -1,6 +1,7 @@
 import { DateTime } from 'luxon';
 import { sql, rows } from '../db.js';
-import { FORMATS, FORMAT_SEQUENCE, adjustedSequence, type Format } from '../../shared/formats.js';
+import { FORMATS, adjustedSequence, type Format } from '../../shared/formats.js';
+import { pack } from '../packs/index.js';
 import { median } from '../domain/editorial.js';
 import { ZONE } from '../domain/schedule.js';
 export interface MeasuredPost { format: string; theme: string | null; text: string; published_at: string; views: number; replies: number | null }
@@ -44,5 +45,5 @@ export async function measuredPosts(days = PERFORMANCE_DAYS): Promise<MeasuredPo
 export async function formatPerformance(days = PERFORMANCE_DAYS): Promise<FormatStat[]> { return formatStats(await measuredPosts(days)); }
 /** The daily format mix adjusted by measured performance; the base mix on any error. */
 export async function formatSequence(): Promise<Format[]> {
-  try { return adjustedSequence(await formatPerformance()); } catch { return [...FORMAT_SEQUENCE]; }
+  try { return adjustedSequence(await formatPerformance(), pack().formatSequence); } catch { return [...pack().formatSequence]; }
 }

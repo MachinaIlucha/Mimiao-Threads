@@ -59,3 +59,6 @@ footer { border-top: 1px solid var(--line); margin: 0 40px; padding: 24px 0; col
 .login-form button { width: 100%; margin: 5px 0 25px; }
 .login-form>small { color: var(--muted); }
 .login-form input { padding: 15px; }
+.workspace:has(+ .account-switch) { margin-bottom: 12px; }
+.account-switch { display: grid; gap: 6px; margin: 0 0 30px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.account-switch select { padding: 9px 12px; font-size: 13px; text-overflow: ellipsis; }

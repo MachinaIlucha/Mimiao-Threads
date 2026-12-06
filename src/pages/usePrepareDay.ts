@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, useAction } from "../api";
+import { api, accountKey, useAction } from "../api";
 import { readPlanFeedback, type PlanOperations } from "./plan-feedback";
 
 export function usePrepareDay(day: string) {
@@ -9,7 +9,7 @@ export function usePrepareDay(day: string) {
   const [queuedBaseline, setQueuedBaseline] = useState<string | null | undefined>();
   const queued = queuedBaseline !== undefined;
   const operations = useQuery<PlanOperations>({
-    queryKey: ["/operations"],
+    queryKey: ["/operations", accountKey()],
     queryFn: () => api<PlanOperations>("/operations"),
     refetchInterval: (query) => queued || action.isPending
       || readPlanFeedback(query.state.data, day).state === "generating" ? 2000 : 30000,

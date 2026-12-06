@@ -9,9 +9,22 @@ Do not combine the Camoufox and Chromium overlays. CPM 0.6.0 is pinned to its
 release wheel SHA-256 in `Dockerfile.camoufox`. Its dependencies constrain the
 Python Playwright version separately from the Studio TypeScript client.
 
-The manager owns a persistent profile named **Mimiao Threads**. Its immutable ID
-is saved in `/data/studio-profile-id`; deletion fails closed rather than selecting
-another profile. Other profiles in the manager are never used by Studio.
+The manager owns one persistent profile per Studio browser-profile key listed in
+`STUDIO_PROFILES` (default `mimiao`; for all accounts `mimiao,zibao,zibao-uk`).
+`mimiao` is the original **Mimiao Threads** profile, still named by
+`/data/studio-profile-id`; the map of every key to its immutable CPM id is kept in
+`/data/studio-profiles.json`. A listed key whose profile was deleted stops the
+bridge rather than creating or selecting another profile. Profiles not listed are
+never used by Studio. Each command names its profile; one profile can hold the
+Threads and X sessions of the same product (`mimiao`: @mimiao.crm and the Mimiao X
+account; `zibao`: the English Zibao Threads and X accounts; `zibao-uk`: the
+Ukrainian Zibao Threads account), because one Threads login fits in one profile.
+At most `STUDIO_MAX_OPEN_PROFILES` (default 1, sized for the 2 GB VPS) run at once:
+opening another profile closes the least recently used one, which takes about
+20–30 seconds. To log into an account, press **Open login window** for it in
+Studio's account list: the browser is held for that profile for 20 minutes
+(browser jobs of other profiles wait), its window opens in the desktop, and a
+successful **Check login** releases the hold.
 The initial profile uses Linux to match the VPS and fixed English UI languages.
 No proxy rotation, imported browser cookies or automatic login is configured.
 The manager initially opens a blank page. When Studio attaches to a blank tab,
@@ -31,9 +44,10 @@ before recording the send boundary or clicking Post.
 Every new thread goes out in a Threads topic (owner decision 2026-11-23). After the composer opens, the publisher
 types the topic into the composer's topic field (`input[type="search"]`), clicks the exact suggestion and checks
 the field. When the field or the suggestion is missing, it clears the field and sends the post without a topic.
-The topic follows the theme's audience: tutors and mixed themes go to «Репетитори», school themes and product notes
-to «Власники Шкіл», posts without a known theme to «Власники Шкіл» (`server/domain/topics.ts`). The API transport
-sends the same value as `topic_tag`.
+The topic follows the theme's audience and comes from the account's content pack. Mimiao: tutors and mixed themes
+go to «Репетитори», school themes and product notes to «Власники Шкіл», posts without a known theme to «Власники Шкіл»
+(`server/domain/topics.ts`). Zibao: «Learning Chinese» or «HSK» (English), «Китайська мова» or «HSK» (Ukrainian).
+The API transport sends the same value as `topic_tag`.
 
 After sending, confirmation allows up to 20 seconds for rendered post cards to
 hydrate. This repeats read-only DOM checks, never the Post click. Exact text,
@@ -65,6 +79,29 @@ Studio's **Check login**, review the schedule, and only then remove the global p
 Rollback selects `compose.yml:compose.browser.yml` and recreates API/worker after
 stopping the Camoufox service. The old Chromium volume and new manager volume are
 separate and retained. Never run both browser workers on the same publishing queue.
+
+## X (x.com)
+
+X accounts (`mimiao-x` on profile `mimiao`, `zibao-x` on profile `zibao`) use the same bridge and the same
+rules as Threads: rendered DOM only, the durable sending state right before the only click, exact-text
+confirmation, no retries. The modules live in `server/browser/x/`:
+
+- Identity: the sidebar profile link `a[data-testid="AppTabBar_Profile_Link"]` must point to the account's
+  handle (case-insensitive). The login check moves the tab to x.com only from a blank page or a Threads page
+  of the shared profile, so a login in progress is never interrupted.
+- Publishing: `https://x.com/compose/post`, editor `[data-testid="tweetTextarea_0"]`, photos through
+  `input[data-testid="fileInput"]`, send `[data-testid="tweetButton"]` (refused while `aria-disabled`).
+  Confirmation reads the profile timeline (`article[data-testid="tweet"]`, text from `[data-testid="tweetText"]`
+  with emoji images turned back into characters) for a new own status URL with the exact text.
+- Counts come from the action buttons' labels (`12 Likes. Like`; a label without a number is zero) and the
+  analytics link (`1,234 views`); rows without a view count are skipped. Followers are stored only when shown
+  exactly. Reposts, quoted posts and the «Discover more» block are never read as own posts or replies.
+- Replies under own posts, the own replies feed (`/with_replies`), search (`f=live`, `lang:<pack language>`,
+  originals only) and comments (the inline reply field of the post page, `[data-testid="tweetButtonInline"]`)
+  follow the Threads equivalents. The post and reply dry runs type the pack's sample and discard it.
+- These selectors were written without a logged-in X session. Before taking an X account off pause, log in,
+  run **Check login** and **Check text input** and read the operation log; fix selectors in
+  `server/browser/x/` if a check fails.
 
 ## Local development
 

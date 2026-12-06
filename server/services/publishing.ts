@@ -1,6 +1,8 @@
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
-import { pool, sql, rows, one, transaction } from '../db.js';
+import { activePool, sql, rows, one, transaction } from '../db.js';
+import { asRoot, lockKey, currentAccount } from '../account.js';
+import { platform } from '../platforms/index.js';
 import { config } from '../config.js';
 import { mediaSignature } from '../security.js';
 import { ProviderError, AppError, safeMessage } from '../errors.js';
@@ -10,14 +12,13 @@ import { dueDecision, MIN_PUBLISH_GAP_MINUTES } from '../domain/schedule.js';
 import { checkText } from '../domain/editorial.js';
 import { postFields } from '../domain/topics.js';
 import type { Post } from '../../shared/types.js';
-import { publishInBrowser,reconcileBrowserBatch,browserPublishError } from '../browser/publisher.js';
 import type { BrowserPostEvidence } from '../browser/evidence.js';
 export function mediaUrl(id:string) { const expires=Math.floor(Date.now()/1000)+86400;return `${config.publicUrl}/media/${id}?expires=${expires}&signature=${mediaSignature(id,expires)}`; }
 async function createContainer(post:Post) {
  if(post.media_ids.length&&!config.publicUrl.startsWith('https://'))throw new AppError(409,'Для публикации фото нужен публичный HTTPS-адрес студии');
  const children:string[]=[];
  for(const id of post.media_ids){
-  const media=await one(sql`SELECT * FROM media WHERE id=${id}::uuid`);if(!media)throw new AppError(409,'Прикреплённое фото отсутствует');
+  const media=await asRoot(()=>one(sql`SELECT * FROM media WHERE id=${id}::uuid`));if(!media)throw new AppError(409,'Прикреплённое фото отсутствует');
   await stat(path.join(config.mediaDir,media.storage_name));
   const created=await threads('me/threads',{media_type:'IMAGE',image_url:mediaUrl(id),alt_text:media.alt,...(post.media_ids.length>1?{is_carousel_item:'true'}:postFields(post))},'POST');
   if(!created.id)throw new AppError(502,'Meta не вернула контейнер изображения');children.push(created.id);
@@ -50,7 +51,7 @@ export async function reconcile() {
  }
  if(config.publishingMode==='browser'&&pending.length){
   try{
-   const results=await reconcileBrowserBatch(pending);
+   const results=await platform().reconcileBatch(pending);
    for(const entry of pending){const result=results.get(entry.post.id);if(result)await browserPublished(entry.post.id,entry.attempt.id,result);}
   }catch(error){await event('reconcile','warning',safeMessage(error));}
   for(const {post} of pending)await rows(sql`UPDATE posts SET updated_at=now() WHERE id=${post.id}::uuid AND status='unknown'`);
@@ -70,10 +71,11 @@ export async function reconcile() {
  }
 }
 export async function publishDue() {
+ if(currentAccount().platform!=='threads'&&config.publishingMode!=='browser')return;
  if(!config.livePublishing || (await settings()).paused || (config.publishingMode==='api'&&!await connection()))return;
- const lock=await pool.connect();
+ const lockId=lockKey(7319403);const lock=await activePool().connect();
  try {
-  if(!(await lock.query('SELECT pg_try_advisory_lock(7319403) AS acquired')).rows[0].acquired)return;
+  if(!(await lock.query('SELECT pg_try_advisory_lock($1::bigint) AS acquired',[lockId])).rows[0].acquired)return;
   // Serialize active sends. Unknown results remain excluded from the scheduled
   // queue and are reconciled separately; they must not hold unrelated posts.
   if(await one(sql`SELECT id FROM posts WHERE status='publishing' LIMIT 1`))return;
@@ -98,7 +100,7 @@ export async function publishDue() {
   let sendStarted=false;
   try {
    if(config.publishingMode==='browser'){
-    const result=await publishInBrowser(post,async(baseline,sentAt)=>{
+    const result=await platform().publish(post,async(baseline,sentAt)=>{
      if(!config.livePublishing||(await settings()).paused)throw new AppError(409,'Очередь приостановлена до отправки');
      await rows(sql`UPDATE publish_attempts SET browser_baseline=${JSON.stringify(baseline)}::jsonb,sending_at=${sentAt}::timestamptz,phase='sending',updated_at=now() WHERE id=${claimed}::uuid`);
      sendStarted=true;
@@ -125,7 +127,7 @@ export async function publishDue() {
    await rows(sql`UPDATE publish_attempts SET phase=${uncertain?'unknown':'failed'},error=${message},updated_at=now() WHERE id=${claimed}::uuid`);
    await event('publish',uncertain?'unknown':'error',message,{postId:post.id});
    if(config.publishingMode==='browser'){
-    await browserPublishError();
+    await platform().publishError();
     if(uncertain){
      await event('browser','warning','Результат этого поста уточняется без повторной отправки. Остальные посты продолжат публиковаться по расписанию.');
     }else{
@@ -133,5 +135,5 @@ export async function publishDue() {
     }
    }
   }
- } finally {await lock.query('SELECT pg_advisory_unlock(7319403)');lock.release();}
+ } finally {await lock.query('SELECT pg_advisory_unlock($1::bigint)',[lockId]);lock.release();}
 }
