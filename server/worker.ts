@@ -7,7 +7,7 @@ import { sql,rows,one,closePools } from './db.js';
 import { accountActive,accountByKey,accounts,asRoot,currentAccount,isPrimary,queueName,runWithAccount,setStrictAccountContext,type Account } from './account.js';
 import { loadAccounts } from './accounts.js';
 import { registerSupported } from './supported.js';
-import { blockedByHold } from './browser-hold.js';
+import { blockedByHold,activeHold } from './browser-hold.js';
 import { research } from './services/research.js';
 import { prepareDay,replaceExpired } from './services/generation.js';
 import { publishDue,reconcile } from './services/publishing.js';
@@ -104,6 +104,7 @@ await unscheduleInactive();
 await maintenance();
 for(const account of accounts())if(running.has(account.key)){const queue=queueName('quota',account);await boss.send(queue,{}, {singletonKey:queue});}
 const timer=setInterval(()=>void maintenance().catch(()=>console.error('Worker maintenance failed')),30000);
-if(config.publishingMode==='browser')for(const account of accounts())if(running.has(account.key))await runWithAccount(account,()=>platform().checkSession());
+// The startup login checks switch profiles and pages; skip them while the owner holds the browser for a login.
+if(config.publishingMode==='browser'&&!await activeHold())for(const account of accounts())if(running.has(account.key))await runWithAccount(account,()=>platform().checkSession());
 console.log('Threads Studio worker ready. Timezone: Europe/Kyiv.');
 for(const signal of ['SIGINT','SIGTERM'])process.on(signal,async()=>{clearInterval(timer);await boss.stop();await closeBrowser();await closePools();process.exit(0);});
