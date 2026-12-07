@@ -204,15 +204,17 @@ async def execute(page, command):
         # Camoufox/Gecko may insert supplementary characters twice. Type BMP
         # runs normally, then verify each supplementary character and remove
         # only a proven extra copy. The publisher still checks the full text.
-        # On X a second typed emoji is lost (seen 2026-12-07); inserting it as
-        # text works there, so X gets text insertion and Threads keeps typing.
+        # On X a second typed emoji is lost (seen 2026-12-07), and Playwright's
+        # keyboard.insert_text loses it the same way in Camoufox. The editor's own
+        # insertText command keeps every emoji (checked live), so X uses it and
+        # Threads keeps typing.
         on_x = urlsplit(getattr(page, "url", "") or "").hostname in X_HOSTS
         expected = ""
         for chunk in re.split(r"([\U00010000-\U0010ffff])", args[0].replace("\r\n", "\n")):
             if not chunk:
                 continue
             if on_x and len(chunk) == 1 and ord(chunk) > 0xffff:
-                await page.keyboard.insert_text(chunk)
+                await page.evaluate("text => document.execCommand('insertText', false, text)", chunk)
             else:
                 await target.press_sequentially(chunk)
             expected += chunk

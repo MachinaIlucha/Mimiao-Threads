@@ -61,15 +61,15 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         for url, inserted in [("https://x.com/compose/post", True), ("https://www.threads.com/@a", False)]:
             target = SimpleNamespace(click=AsyncMock(), press=AsyncMock(), press_sequentially=AsyncMock(),
                                      inner_text=AsyncMock(side_effect=["Ok \U0001f605", "Ok \U0001f605\U0001f3a7"]))
-            page = SimpleNamespace(url=url, keyboard=SimpleNamespace(insert_text=AsyncMock()), get_by_role=Mock(return_value=target))
+            page = SimpleNamespace(url=url, evaluate=AsyncMock(return_value=True), get_by_role=Mock(return_value=target))
             await bridge.execute(page, bridge.Command(method="fill", args=["Ok \U0001f605\U0001f3a7"], steps=[{"method":"get_by_role","args":["textbox"]}]))
             typed = [c.args[0] for c in target.press_sequentially.await_args_list]
             if inserted:
                 self.assertEqual(typed, ["Ok "])
-                self.assertEqual([c.args[0] for c in page.keyboard.insert_text.await_args_list], ["\U0001f605", "\U0001f3a7"])
+                self.assertEqual([c.args[1] for c in page.evaluate.await_args_list], ["\U0001f605", "\U0001f3a7"])
             else:
                 self.assertEqual(typed, ["Ok ", "\U0001f605", "\U0001f3a7"])
-                page.keyboard.insert_text.assert_not_called()
+                page.evaluate.assert_not_called()
 
     async def test_fill_rejects_unexpected_unicode_mutations(self):
         target = SimpleNamespace(click=AsyncMock(), press=AsyncMock(), press_sequentially=AsyncMock(), inner_text=AsyncMock(return_value="wrong"))
