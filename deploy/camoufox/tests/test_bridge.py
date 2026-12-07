@@ -96,6 +96,12 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([c.args[0] for c in target.press.await_args_list], ["ControlOrMeta+A", "Backspace", "Backspace"])
         self.assertEqual([c.args[0] for c in target.press_sequentially.await_args_list], ["Ok.\n\n", " (ren)"])
 
+    async def test_typing_gets_more_time_than_the_default_action_timeout(self):
+        target = SimpleNamespace(click=AsyncMock(), press=AsyncMock(), press_sequentially=AsyncMock())
+        page = SimpleNamespace(url="https://x.com/compose/post", get_by_role=Mock(return_value=target))
+        await bridge.execute(page, bridge.Command(method="fill", args=["A long plain post"], steps=[{"method":"get_by_role","args":["textbox"]}]))
+        self.assertEqual(target.press_sequentially.await_args.kwargs, {"timeout": 60000})
+
     async def test_fill_stops_when_x_loses_a_hanzi(self):
         target = SimpleNamespace(click=AsyncMock(), press=AsyncMock(), press_sequentially=AsyncMock(), inner_text=AsyncMock(return_value="Ok.\n\n"))
         page = SimpleNamespace(url="https://x.com/compose/post", evaluate=AsyncMock(return_value=True), get_by_role=Mock(return_value=target))

@@ -49,6 +49,10 @@ CJK_RANGES = ((0x2E80, 0x2FDF), (0x3000, 0x312F), (0x3190, 0x31FF), (0x3400, 0x4
 CJK_RUN = re.compile("[" + "".join(f"{chr(low)}-{chr(high)}" for low, high in CJK_RANGES) + "]+")
 TYPED_SPLIT = re.compile(f"({SUPPLEMENTARY})")
 X_SPLIT = re.compile(f"({SUPPLEMENTARY}|{CJK_RUN.pattern})")
+# Typing is one key at a time and the whole run counts against one timeout. On the
+# 2 GB server a 173-character run took over 15 s (2026-12-07), so typing gets 60 s;
+# the command as a whole is still capped at 90 s.
+TYPING_TIMEOUT_MS = 60000
 lock = asyncio.Lock()
 profiles: dict[str, str] = {}  # Studio profile key -> CPM profile id
 pages: dict[str, object] = {}  # Studio profile key -> the one page Studio drives in it
@@ -227,7 +231,7 @@ async def execute(page, command):
             if inserted:
                 await page.evaluate("text => document.execCommand('insertText', false, text)", chunk)
             else:
-                await target.press_sequentially(chunk)
+                await target.press_sequentially(chunk, timeout=TYPING_TIMEOUT_MS)
             expected += chunk
             if supplementary or inserted:
                 actual = editor_text(await target.inner_text())
