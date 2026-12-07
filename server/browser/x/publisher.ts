@@ -12,6 +12,8 @@ import { xHome, xHandle, xProfileUrl, xStatusUrl, matchingXPublication } from '.
 import { readXCardsOn, collectXCards } from './reader.js';
 import { assertOwnXAccount } from './session.js';
 const TWEET_TIME = 'article[data-testid="tweet"] a[href*="/status/"] time[datetime]';
+// The compose page nests two role=dialog elements; only the inner one is the modal composer.
+const COMPOSER_DIALOG = '[role="dialog"][aria-modal="true"]';
 const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 export async function openOwnXProfile(page: Page, { allowEmpty = false }: { allowEmpty?: boolean } = {}) {
  await page.goto(xProfileUrl(), { waitUntil: 'domcontentloaded' });
@@ -49,7 +51,7 @@ export async function publishOnX(post: Post, beforeSend: (baseline: string[], se
   const baseline = before.map(p => p.url);
   if (before.some(p => normalizeText(p.text) === normalizeText(post.text))) throw new AppError(409, 'Такой текст уже виден в профиле X. Проверьте, не опубликован ли пост вручную.');
   await page.goto(`${xHome}compose/post`, { waitUntil: 'domcontentloaded' });
-  const dialog = page.getByRole('dialog');
+  const dialog = page.locator(COMPOSER_DIALOG);
   await dialog.waitFor();
   const editor = dialog.locator('[data-testid="tweetTextarea_0"]');
   if (await editor.count() !== 1) throw new AppError(409, 'В окне нового поста X несколько полей. Нужна ручная проверка.');
@@ -92,7 +94,7 @@ export async function reconcileXBatch(attempts: { post: Post; baseline: string[]
 }
 async function discardXComposer(page: Page) {
  // Never matches the post button: only Close and the Discard confirmation are clicked.
- await page.getByRole('dialog').locator('[data-testid="app-bar-close"]').first().click({ timeout: 5000 }).catch(() => {});
+ await page.locator(COMPOSER_DIALOG).locator('[data-testid="app-bar-close"]').first().click({ timeout: 5000 }).catch(() => {});
  await page.locator('[data-testid="confirmationSheetConfirm"]').first().click({ timeout: 5000 }).catch(() => {});
  await page.goto(xProfileUrl(), { waitUntil: 'domcontentloaded' }).catch(() => {});
 }
@@ -103,7 +105,7 @@ export async function xComposerDryRun(text = pack().samples.composer): Promise<{
   let opened = false;
   try {
    await page.goto(`${xHome}compose/post`, { waitUntil: 'domcontentloaded' });
-   const dialog = page.getByRole('dialog');
+   const dialog = page.locator(COMPOSER_DIALOG);
    await dialog.waitFor();
    opened = true;
    const editor = dialog.locator('[data-testid="tweetTextarea_0"]');
@@ -117,9 +119,9 @@ export async function xComposerDryRun(text = pack().samples.composer): Promise<{
 /** Types the reply sample under the account's newest own post, checks the inline reply button, clears the field. Never clicks Reply. */
 export async function xReplyComposerDryRun(): Promise<{ ok: boolean; typed: string }> {
  return withBrowser(async page => {
-  await openOwnXProfile(page);
+  await openOwnXProfile(page, { allowEmpty: true });
   const latest = own(await readXCardsOn(page)).sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))[0];
-  if (!latest) throw new AppError(409, 'Нет собственного поста X для проверки поля ответа');
+  if (!latest) throw new AppError(409, 'Своих постов в X ещё нет: поле ответа проверим после первой публикации.', 'NO_OWN_POST');
   await page.goto(latest.url, { waitUntil: 'domcontentloaded' });
   await page.locator(TWEET_TIME).first().waitFor({ timeout: 20000 });
   const editor = page.locator('[data-testid="tweetTextarea_0"]').first();
@@ -136,6 +138,8 @@ export async function xCheckComposers() {
  if (config.publishingMode !== 'browser') { await event('browser.composer', 'warning', 'Проверка ввода доступна только в режиме публикации через браузер.'); return; }
  const post = await xComposerDryRun();
  await event('browser.composer', post.ok ? 'success' : 'error', post.ok ? 'Ввод текста в X проверен: абзацы и эмодзи сохраняются. Пост не публиковался.' : 'Ввод текста в X искажает абзацы или эмодзи. Публикации с оформлением будут блокироваться до исправления.', { typed: post.typed.slice(0, 500) });
- const reply = await xReplyComposerDryRun();
+ let reply: { ok: boolean; typed: string };
+ try { reply = await xReplyComposerDryRun(); }
+ catch (error) { if (error instanceof AppError && error.code === 'NO_OWN_POST') { await event('browser.reply-composer', 'warning', error.message); return; } throw error; }
  await event('browser.reply-composer', reply.ok ? 'success' : 'error', reply.ok ? 'Поле ответа в X проверено: текст сохраняется, кнопка ответа найдена. Комментарий не публиковался.' : 'Поле ответа в X работает не так, как ожидалось. Автокомментарии будут пропускаться до исправления.', { typed: reply.typed.slice(0, 300) });
 }

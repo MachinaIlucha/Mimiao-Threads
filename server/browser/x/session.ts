@@ -12,7 +12,7 @@ export async function assertOwnXAccount(page: Page) {
   await setBrowserStatus('login_required', `Откройте браузер сервера и войдите в X как @${handle}.`);
   throw new AppError(409, 'Браузер ожидает входа или проверки аккаунта на странице X.', 'BROWSER_LOGIN_REQUIRED');
  }
- const href = await page.locator('a[data-testid="AppTabBar_Profile_Link"]').first().getAttribute('href', { timeout: 12000 }).catch(() => null);
+ const href = await page.locator('a[data-testid="AppTabBar_Profile_Link"], nav a[aria-label="Profile"]').first().getAttribute('href', { timeout: 12000 }).catch(() => null);
  const path = (href || '').split(/[?#]/)[0].replace(/^https:\/\/(?:www\.)?(?:x|twitter)\.com/i, '').toLowerCase();
  if (!handle || path !== `/${handle.toLowerCase()}`) {
   await setBrowserStatus('login_required', `Откройте браузер сервера и войдите в X как @${handle}. Проверки X выполняются вручную.`);

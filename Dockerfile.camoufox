@@ -5,7 +5,7 @@ ARG CPM_SHA256=d1aef0037030a085bf6d167a60e1026dafc3b1f1b4c4d39764e24354324e45e8
 RUN apt-get update && apt-get install -y --no-install-recommends curl xvfb x11-utils x11vnc novnc websockify openbox ca-certificates && \
     curl -fL "https://github.com/polyackiy/camoufox-profile-manager/releases/download/v${CPM_VERSION}/camoufox_profile_manager-${CPM_VERSION}-py3-none-any.whl" -o /tmp/camoufox_profile_manager-${CPM_VERSION}-py3-none-any.whl && \
     echo "${CPM_SHA256}  /tmp/camoufox_profile_manager-${CPM_VERSION}-py3-none-any.whl" | sha256sum -c - && \
-    pip install --no-cache-dir /tmp/camoufox_profile_manager-${CPM_VERSION}-py3-none-any.whl && \
+    pip install --no-cache-dir /tmp/camoufox_profile_manager-${CPM_VERSION}-py3-none-any.whl camoufox==0.5.8 && \
     python -m playwright install-deps firefox && \
     useradd --uid 1000 --create-home browser && mkdir -p /data /app/data/media && chown -R browser:browser /data /app && \
     rm -rf /var/lib/apt/lists/* /tmp/*.whl

@@ -64,9 +64,9 @@ export async function commentInBrowser(page:Page,url:string,text:string,beforeSe
 export async function replyComposerDryRun():Promise<{ok:boolean;typed:string}>{
  return withBrowser(async page=>{
   const sample=pack().samples.reply;
-  await openOwnProfile(page);
+  await openOwnProfile(page,{allowEmpty:true});
   const own=(await readCards(page)).filter(c=>c.author===threadsHandle()).sort((a,b)=>Date.parse(b.timestamp)-Date.parse(a.timestamp))[0];
-  if(!own)throw new AppError(409,'Нет собственного поста для проверки окна ответа');
+  if(!own)throw new AppError(409,'Своих постов ещё нет: окно ответа проверим после первой публикации.','NO_OWN_POST');
   await page.goto(own.url,{waitUntil:'domcontentloaded'});
   await page.locator(POST_TIME).first().waitFor({timeout:20000});
   let opened=false;
@@ -82,6 +82,8 @@ export async function replyComposerDryRun():Promise<{ok:boolean;typed:string}>{
 export async function checkComposers(){
  await composerCheck();
  if(config.publishingMode!=='browser')return;
- const result=await replyComposerDryRun();
+ let result:{ok:boolean;typed:string};
+ try{result=await replyComposerDryRun();}
+ catch(error){if(error instanceof AppError&&error.code==='NO_OWN_POST'){await event('browser.reply-composer','warning',error.message);return;}throw error;}
  await event('browser.reply-composer',result.ok?'success':'error',result.ok?'Окно ответа проверено: текст сохраняется, кнопка Post найдена. Комментарий не публиковался.':'Окно ответа работает не так, как ожидалось. Автокомментарии будут пропускаться до исправления.',{typed:result.typed.slice(0,300)});
 }
