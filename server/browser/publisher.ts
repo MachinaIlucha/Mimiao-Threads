@@ -123,7 +123,16 @@ export async function publishInBrowser(post:Post,beforeSend:(baseline:string[],s
   const dialog=page.getByRole('dialog');
   await dialog.waitFor();
   await dialog.getByText(threadsHandle(),{exact:true}).waitFor();
-  const topic=topicFor(post),topicChosen=await chooseTopic(page,dialog,topic);
+  const topic=topicFor(post),topicSearched=isValidTopic(topic)&&await dialog.locator('input[type="search"]').count()===1;
+  const topicChosen=await chooseTopic(page,dialog,topic);
+  if(!topicChosen&&topicSearched){
+   // A failed topic search can keep keyboard focus away from the editor (seen 2026-12-07: 482 typed characters
+   // left an empty editor). Only the topic search was typed so far, so start over in a fresh composer without a topic.
+   await discardComposer(page);
+   await openComposer(page);
+   await dialog.waitFor();
+   await dialog.getByText(threadsHandle(),{exact:true}).waitFor();
+  }
   const editor=dialog.getByRole('textbox');
   if(await editor.count()!==1)throw new AppError(409,'В редакторе несколько частей треда. Нужна ручная проверка.');
   await editor.fill(post.text);

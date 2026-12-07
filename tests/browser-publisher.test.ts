@@ -30,7 +30,7 @@ beforeEach(()=>{
  vi.resetAllMocks();fake.editor.count.mockResolvedValue(1);fake.editor.innerText.mockResolvedValue(post.text);
  fake.send.isEnabled.mockResolvedValue(true);fake.evaluate.mockResolvedValue([{url:'https://www.threads.com/@mimiao.crm/post/old',text:'Попередній допис',timestamp:'2025-01-01T00:00:00Z',images:0}]);
  fake.one.mockResolvedValue({storage_name:'photo.jpg'});fake.stat.mockResolvedValue({isFile:()=>true});
- fake.topic.count.mockResolvedValue(0);fake.mark.mockResolvedValue(true);fake.wait.mockResolvedValue(undefined);
+ fake.topic.count.mockResolvedValue(0);fake.mark.mockResolvedValue(true);fake.wait.mockResolvedValue(undefined);fake.cancel.click.mockResolvedValue(undefined);
 });
 describe('opening the composer',()=>{
  it('clicks the New thread button that is on top',async()=>{
@@ -117,6 +117,20 @@ describe('topic in the composer',()=>{
   expect(fake.topic.fill.mock.calls).toEqual([['Власники Шкіл'],['']]);
   expect(fake.editor.fill).toHaveBeenCalledWith(post.text);
   expect(before).toHaveBeenCalledOnce();
+ });
+ it('starts over in a fresh composer when the topic search fails, so typing reaches the editor',async()=>{
+  fake.topic.count.mockResolvedValue(1);fake.option.waitFor.mockRejectedValue(new Error('timeout'));
+  const before=stop();
+  await expect(publishInBrowser(post,before)).rejects.toThrow('stop at boundary');
+  expect(fake.cancel.click).toHaveBeenCalledOnce();
+  expect(fake.open).toHaveBeenCalledTimes(2);
+  expect(fake.cancel.click.mock.invocationCallOrder[0]).toBeLessThan(fake.editor.fill.mock.invocationCallOrder[0]);
+  expect(fake.open.mock.invocationCallOrder[1]).toBeLessThan(fake.editor.fill.mock.invocationCallOrder[0]);
+  expect(fake.send.click).not.toHaveBeenCalled();
+ });
+ it('keeps the composer when the topic is chosen or there is no topic field',async()=>{
+  await expect(publishInBrowser(post,stop())).rejects.toThrow('stop at boundary');
+  expect(fake.cancel.click).not.toHaveBeenCalled();expect(fake.open).toHaveBeenCalledOnce();
  });
  it('clears a topic the field did not keep',async()=>{
   fake.topic.count.mockResolvedValue(1);fake.option.waitFor.mockResolvedValue(undefined);fake.option.click.mockResolvedValue(undefined);
