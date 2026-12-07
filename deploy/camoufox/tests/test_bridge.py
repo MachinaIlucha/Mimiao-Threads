@@ -87,6 +87,15 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(typed, [text])
                 page.evaluate.assert_not_called()
 
+    async def test_fill_removes_a_hanzi_copy_x_adds_at_a_paragraph_start(self):
+        hanzi = chr(0x4EBA)
+        target = SimpleNamespace(click=AsyncMock(), press=AsyncMock(), press_sequentially=AsyncMock(),
+                                 inner_text=AsyncMock(side_effect=["Ok.\n\n\n" + hanzi + hanzi, "Ok.\n\n\n" + hanzi]))
+        page = SimpleNamespace(url="https://x.com/compose/post", evaluate=AsyncMock(return_value=True), get_by_role=Mock(return_value=target))
+        await bridge.execute(page, bridge.Command(method="fill", args=["Ok.\n\n" + hanzi + " (ren)"], steps=[{"method":"get_by_role","args":["textbox"]}]))
+        self.assertEqual([c.args[0] for c in target.press.await_args_list], ["ControlOrMeta+A", "Backspace", "Backspace"])
+        self.assertEqual([c.args[0] for c in target.press_sequentially.await_args_list], ["Ok.\n\n", " (ren)"])
+
     async def test_fill_stops_when_x_loses_a_hanzi(self):
         target = SimpleNamespace(click=AsyncMock(), press=AsyncMock(), press_sequentially=AsyncMock(), inner_text=AsyncMock(return_value="Ok.\n\n"))
         page = SimpleNamespace(url="https://x.com/compose/post", evaluate=AsyncMock(return_value=True), get_by_role=Mock(return_value=target))

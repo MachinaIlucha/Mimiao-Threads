@@ -231,8 +231,11 @@ async def execute(page, command):
             expected += chunk
             if supplementary or inserted:
                 actual = editor_text(await target.inner_text())
-                if supplementary and actual == editor_text(expected + chunk):
-                    await target.press("Backspace")
+                if actual == editor_text(expected + chunk):
+                    # A proven extra copy: Gecko can type an emoji twice, and the X editor
+                    # inserts a Chinese run twice at the start of a paragraph (seen 2026-12-07).
+                    for _ in range(1 if supplementary else len(chunk)):
+                        await target.press("Backspace")
                     actual = editor_text(await target.inner_text())
                 if actual != editor_text(expected):
                     raise HTTPException(409, "Editor text differs after Unicode entry")
