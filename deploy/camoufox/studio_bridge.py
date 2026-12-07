@@ -41,6 +41,7 @@ MAX_OPEN_PROFILES = int(os.environ.get("STUDIO_MAX_OPEN_PROFILES", "1"))
 if MAX_OPEN_PROFILES < 1:
     raise RuntimeError("STUDIO_MAX_OPEN_PROFILES must be at least 1")
 ALLOWED_HOSTS = {"www.threads.com", "threads.com", "www.threads.net", "threads.net", "x.com", "www.x.com", "twitter.com", "www.twitter.com"}
+X_HOSTS = {"x.com", "www.x.com", "twitter.com", "www.twitter.com"}
 lock = asyncio.Lock()
 profiles: dict[str, str] = {}  # Studio profile key -> CPM profile id
 pages: dict[str, object] = {}  # Studio profile key -> the one page Studio drives in it
@@ -203,11 +204,17 @@ async def execute(page, command):
         # Camoufox/Gecko may insert supplementary characters twice. Type BMP
         # runs normally, then verify each supplementary character and remove
         # only a proven extra copy. The publisher still checks the full text.
+        # On X a second typed emoji is lost (seen 2026-12-07); inserting it as
+        # text works there, so X gets text insertion and Threads keeps typing.
+        on_x = urlsplit(getattr(page, "url", "") or "").hostname in X_HOSTS
         expected = ""
         for chunk in re.split(r"([\U00010000-\U0010ffff])", args[0].replace("\r\n", "\n")):
             if not chunk:
                 continue
-            await target.press_sequentially(chunk)
+            if on_x and len(chunk) == 1 and ord(chunk) > 0xffff:
+                await page.keyboard.insert_text(chunk)
+            else:
+                await target.press_sequentially(chunk)
             expected += chunk
             if len(chunk) == 1 and ord(chunk) > 0xffff:
                 actual = editor_text(await target.inner_text())
