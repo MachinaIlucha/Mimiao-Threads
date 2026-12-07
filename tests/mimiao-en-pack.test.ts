@@ -54,7 +54,8 @@ describe('mimiao-en pack', () => {
     expect(seq.filter(f => f === 'product')).toHaveLength(4);
     const k = p().settingsDefaults().knowledge;
     for (const s of ['Ukrainian developer', 'monthly', 'online payment', 'mimiao.online']) expect(k).toContain(s);
-    expect(k.length).toBeLessThanOrEqual(1500);
+    expect(k.length).toBeLessThanOrEqual(2000);
+    expect(k).toContain('inquiries');
     const w = p().instructions.writer('mimiao_crm', 'x');
     expect(w).toContain('founder-story');
     expect(w).toContain('Ukrainian developer');
