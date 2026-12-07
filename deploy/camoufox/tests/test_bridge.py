@@ -71,6 +71,29 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(typed, ["Ok ", "\U0001f605", "\U0001f3a7"])
                 page.evaluate.assert_not_called()
 
+    async def test_fill_inserts_hanzi_as_text_on_x_only(self):
+        hanzi = chr(0x4EBA) + chr(0x53E3)
+        text = "Ok.\n\n" + hanzi + " (ren)"
+        for url, inserted in [("https://x.com/compose/post", True), ("https://www.threads.com/@a", False)]:
+            target = SimpleNamespace(click=AsyncMock(), press=AsyncMock(), press_sequentially=AsyncMock(),
+                                     inner_text=AsyncMock(return_value="Ok.\n\n\n" + hanzi))
+            page = SimpleNamespace(url=url, evaluate=AsyncMock(return_value=True), get_by_role=Mock(return_value=target))
+            await bridge.execute(page, bridge.Command(method="fill", args=[text], steps=[{"method":"get_by_role","args":["textbox"]}]))
+            typed = [c.args[0] for c in target.press_sequentially.await_args_list]
+            if inserted:
+                self.assertEqual(typed, ["Ok.\n\n", " (ren)"])
+                self.assertEqual([c.args[1] for c in page.evaluate.await_args_list], [hanzi])
+            else:
+                self.assertEqual(typed, [text])
+                page.evaluate.assert_not_called()
+
+    async def test_fill_stops_when_x_loses_a_hanzi(self):
+        target = SimpleNamespace(click=AsyncMock(), press=AsyncMock(), press_sequentially=AsyncMock(), inner_text=AsyncMock(return_value="Ok.\n\n"))
+        page = SimpleNamespace(url="https://x.com/compose/post", evaluate=AsyncMock(return_value=True), get_by_role=Mock(return_value=target))
+        with self.assertRaises(HTTPException):
+            await bridge.execute(page, bridge.Command(method="fill", args=["Ok.\n\n" + chr(0x4EBA) + " (ren)"], steps=[{"method":"get_by_role","args":["textbox"]}]))
+        self.assertEqual([c.args[0] for c in target.press_sequentially.await_args_list], ["Ok.\n\n"])
+
     async def test_fill_rejects_unexpected_unicode_mutations(self):
         target = SimpleNamespace(click=AsyncMock(), press=AsyncMock(), press_sequentially=AsyncMock(), inner_text=AsyncMock(return_value="wrong"))
         page = SimpleNamespace(get_by_role=Mock(return_value=target))

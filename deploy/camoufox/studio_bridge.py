@@ -42,6 +42,13 @@ if MAX_OPEN_PROFILES < 1:
     raise RuntimeError("STUDIO_MAX_OPEN_PROFILES must be at least 1")
 ALLOWED_HOSTS = {"www.threads.com", "threads.com", "www.threads.net", "threads.net", "x.com", "www.x.com", "twitter.com", "www.twitter.com"}
 X_HOSTS = {"x.com", "www.x.com", "twitter.com", "www.twitter.com"}
+# Built from code points so the source holds no invisible or easily mangled characters.
+SUPPLEMENTARY = f"[{chr(0x10000)}-{chr(0x10FFFF)}]"
+# CJK ideographs, kana, bopomofo, CJK punctuation and full-width forms.
+CJK_RANGES = ((0x2E80, 0x2FDF), (0x3000, 0x312F), (0x3190, 0x31FF), (0x3400, 0x4DBF), (0x4E00, 0x9FFF), (0xF900, 0xFAFF), (0xFF00, 0xFFEF))
+CJK_RUN = re.compile("[" + "".join(f"{chr(low)}-{chr(high)}" for low, high in CJK_RANGES) + "]+")
+TYPED_SPLIT = re.compile(f"({SUPPLEMENTARY})")
+X_SPLIT = re.compile(f"({SUPPLEMENTARY}|{CJK_RUN.pattern})")
 lock = asyncio.Lock()
 profiles: dict[str, str] = {}  # Studio profile key -> CPM profile id
 pages: dict[str, object] = {}  # Studio profile key -> the one page Studio drives in it
@@ -208,19 +215,23 @@ async def execute(page, command):
         # keyboard.insert_text loses it the same way in Camoufox. The editor's own
         # insertText command keeps every emoji (checked live), so X uses it and
         # Threads keeps typing.
+        # Typed Chinese characters get lost on X as well, for example one at the
+        # start of a paragraph (seen 2026-12-07), so X inserts CJK runs the same way.
         on_x = urlsplit(getattr(page, "url", "") or "").hostname in X_HOSTS
         expected = ""
-        for chunk in re.split(r"([\U00010000-\U0010ffff])", args[0].replace("\r\n", "\n")):
+        for chunk in (X_SPLIT if on_x else TYPED_SPLIT).split(args[0].replace("\r\n", "\n")):
             if not chunk:
                 continue
-            if on_x and len(chunk) == 1 and ord(chunk) > 0xffff:
+            supplementary = len(chunk) == 1 and ord(chunk) > 0xffff
+            inserted = on_x and (supplementary or CJK_RUN.fullmatch(chunk) is not None)
+            if inserted:
                 await page.evaluate("text => document.execCommand('insertText', false, text)", chunk)
             else:
                 await target.press_sequentially(chunk)
             expected += chunk
-            if len(chunk) == 1 and ord(chunk) > 0xffff:
+            if supplementary or inserted:
                 actual = editor_text(await target.inner_text())
-                if actual == editor_text(expected + chunk):
+                if supplementary and actual == editor_text(expected + chunk):
                     await target.press("Backspace")
                     actual = editor_text(await target.inner_text())
                 if actual != editor_text(expected):
