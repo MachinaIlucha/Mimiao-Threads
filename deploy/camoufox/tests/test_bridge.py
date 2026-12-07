@@ -49,6 +49,14 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([c.args[0] for c in target.press.await_args_list], ["ControlOrMeta+A", "Backspace", "Backspace"])
         self.assertEqual([c.args[0] for c in target.press_sequentially.await_args_list], ["First ", "\U0001f642", "\n\nSecond ", "\U0001f49c"])
 
+    async def test_fill_accepts_x_paragraph_breaks_before_an_emoji(self):
+        # The X editor returns a blank line between paragraphs as three line breaks.
+        target = SimpleNamespace(click=AsyncMock(), press=AsyncMock(), press_sequentially=AsyncMock(),
+                                 inner_text=AsyncMock(return_value="First\n\n\nSecond \U0001f642"))
+        page = SimpleNamespace(get_by_role=Mock(return_value=target))
+        await bridge.execute(page, bridge.Command(method="fill", args=["First\n\nSecond \U0001f642"], steps=[{"method":"get_by_role","args":["textbox"]}]))
+        self.assertEqual([c.args[0] for c in target.press.await_args_list], ["ControlOrMeta+A", "Backspace"])
+
     async def test_fill_rejects_unexpected_unicode_mutations(self):
         target = SimpleNamespace(click=AsyncMock(), press=AsyncMock(), press_sequentially=AsyncMock(), inner_text=AsyncMock(return_value="wrong"))
         page = SimpleNamespace(get_by_role=Mock(return_value=target))

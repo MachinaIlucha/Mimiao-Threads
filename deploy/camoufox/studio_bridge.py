@@ -98,6 +98,14 @@ class Command(BaseModel):
     steps: list = Field(default_factory=list, max_length=8)
 
 
+def editor_text(value):
+    # Same normalization as the worker's composerText: the X editor returns a
+    # blank line between paragraphs as three line breaks, so compare paragraph
+    # structure, not raw line breaks.
+    value = re.sub(r"[ \t]+\n", "\n", value.replace("\r\n", "\n").replace("\r", "\n"))
+    return re.sub(r"\n{3,}", "\n\n", value).strip()
+
+
 def decode(value):
     if isinstance(value, dict):
         if set(value) == {"regex", "flags"}:
@@ -202,11 +210,11 @@ async def execute(page, command):
             await target.press_sequentially(chunk)
             expected += chunk
             if len(chunk) == 1 and ord(chunk) > 0xffff:
-                actual = (await target.inner_text()).replace("\r\n", "\n").strip()
-                if actual == (expected + chunk).strip():
+                actual = editor_text(await target.inner_text())
+                if actual == editor_text(expected + chunk):
                     await target.press("Backspace")
-                    actual = (await target.inner_text()).replace("\r\n", "\n").strip()
-                if actual != expected.strip():
+                    actual = editor_text(await target.inner_text())
+                if actual != editor_text(expected):
                     raise HTTPException(409, "Editor text differs after Unicode entry")
     elif method == "set_input_files" and command.steps:
         await target.set_input_files(media_files(args[0]))
