@@ -9,8 +9,8 @@ const p = () => packFor('mimiao-en');
 
 describe('mimiao-en pack', () => {
   it('the pack satisfies the contract', () => {
-    expect(p().themes).toHaveLength(30);
-    expect(new Set(p().themes.map(t => t.key)).size).toBe(30);
+    expect(p().themes).toHaveLength(39);
+    expect(new Set(p().themes.map(t => t.key)).size).toBe(39);
     for (const t of p().themes) {
       expect(t.angles).toHaveLength(4);
       expect(new Set(t.angles.map(a => a.key)).size).toBe(4);
@@ -19,7 +19,8 @@ describe('mimiao-en pack', () => {
       expect(p().themeByKey(t.key)).toBe(t);
     }
     for (const f of FORMATS) expect(p().themes.some(t => t.formats.includes(f))).toBe(true);
-    expect(p().themes.filter(t => t.formats.includes('product')).length).toBeGreaterThanOrEqual(8);
+    expect(p().themes.filter(t => t.formats.includes('product')).length).toBeGreaterThanOrEqual(16);
+    expect(p().themeByKey('founder-story')?.formats).toEqual(['product', 'opinion']);
     for (const rule of Object.values(p().formatRules)) expect(rule).not.toMatch(/[‒-―]|\s-\s/u);
   });
   it('product and language rules', () => {
@@ -46,6 +47,17 @@ describe('mimiao-en pack', () => {
     expect(s.knowledge).toContain('mimiao.online');
     expect(s.knowledge).toContain('14 days');
     expect(s.researchEnabled).toBe(false);
+  });
+  it('writes mostly about the product with a rare founder post', () => {
+    const seq = p().formatSequence;
+    expect(seq).toHaveLength(10);
+    expect(seq.filter(f => f === 'product')).toHaveLength(4);
+    const k = p().settingsDefaults().knowledge;
+    for (const s of ['Ukrainian developer', 'monthly', 'online payment', 'mimiao.online']) expect(k).toContain(s);
+    expect(k.length).toBeLessThanOrEqual(1500);
+    const w = p().instructions.writer('mimiao_crm', 'x');
+    expect(w).toContain('founder-story');
+    expect(w).toContain('Ukrainian developer');
   });
   it('X and mimiao-en are supported', () => {
     registerSupported();

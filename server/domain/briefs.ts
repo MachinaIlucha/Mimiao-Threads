@@ -4,6 +4,10 @@ import { OPENINGS, ENDINGS, type Opening, type Ending } from './patterns.js';
 import { pack } from '../packs/index.js';
 import { type Theme, type ThemeAngle, type Audience } from './themes.js';
 import { stableHash } from './stable-hash.js';
+import { currentAccount, isPrimary } from '../account.js';
+
+/** Hash seed of a day: the primary keeps the historic order; other accounts get their own, so two accounts of one pack do not pick the same themes on the same day. */
+const seed = (day: string) => isPrimary() ? day : `${day}|${currentAccount().key}`;
 
 export interface Brief {
   /** 0-based position in the batch; equals slot order. */
@@ -72,14 +76,14 @@ function lastUse(usage: readonly ThemeUse[]): { themes: Map<string, number>; ang
 function rankThemes(candidates: readonly Theme[], day: string, themes: Map<string, number>): Theme[] {
   return [...candidates].sort((a, b) =>
     cmp(themes.get(a.key) ?? Number.NEGATIVE_INFINITY, themes.get(b.key) ?? Number.NEGATIVE_INFINITY)
-    || cmp(stableHash(`${day}|${a.key}`), stableHash(`${day}|${b.key}`))
+    || cmp(stableHash(`${seed(day)}|${a.key}`), stableHash(`${seed(day)}|${b.key}`))
     || a.key.localeCompare(b.key));
 }
 
 function rankAngles(theme: Theme, day: string, angles: Map<string, number>, exclude: ReadonlySet<string>): ThemeAngle[] {
   return theme.angles.filter(angle => !exclude.has(`${theme.key}|${angle.key}`)).sort((a, b) =>
     cmp(angles.get(`${theme.key}|${a.key}`) ?? Number.NEGATIVE_INFINITY, angles.get(`${theme.key}|${b.key}`) ?? Number.NEGATIVE_INFINITY)
-    || cmp(stableHash(`${day}|${theme.key}|${a.key}`), stableHash(`${day}|${theme.key}|${b.key}`))
+    || cmp(stableHash(`${seed(day)}|${theme.key}|${a.key}`), stableHash(`${seed(day)}|${theme.key}|${b.key}`))
     || a.key.localeCompare(b.key));
 }
 
@@ -114,10 +118,10 @@ export function buildBriefs(input: BriefInput): Brief[] {
     chosen.add(theme.key);
     const angle = rankAngles(theme, input.day, angles, new Set())[0];
     const bannedOpenings = OPENINGS.filter(o => NEVER_OPENINGS.includes(o) || (openCount.get(o) ?? 0) >= capFor(OPENING_CAP[o], dayTotal) || o === previousOpening);
-    const rotationO = stableHash(`${input.day}|opening|${index}`);
+    const rotationO = stableHash(`${seed(input.day)}|opening|${index}`);
     const opening = pick(OPENINGS_BY_FORMAT[format], bannedOpenings, rotationO) ?? pick(OPENINGS, bannedOpenings, rotationO) ?? OPENINGS_BY_FORMAT[format][0];
     const bannedEndings = ENDINGS.filter(e => (endCount.get(e) ?? 0) >= capFor(ENDING_CAP[e], dayTotal));
-    const rotationE = stableHash(`${input.day}|ending|${index}`);
+    const rotationE = stableHash(`${seed(input.day)}|ending|${index}`);
     const ending = pick(ENDINGS_BY_FORMAT[format], bannedEndings, rotationE) ?? pick(ENDINGS, bannedEndings, rotationE) ?? ENDINGS_BY_FORMAT[format][0];
     openCount.set(opening, (openCount.get(opening) ?? 0) + 1);
     endCount.set(ending, (endCount.get(ending) ?? 0) + 1);

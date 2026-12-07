@@ -188,4 +188,58 @@ export const MIMIAO_EN_THEMES: readonly Theme[] = [
     ['price-talk', 'A colleague asks what you charge and you are not sure whether to say.'],
     ['lonely-job', 'Tutoring is lonely work, and you rarely talk to anyone who does the same thing.'],
   ]),
+  t('parent-app', 'Приложение для родителей', 'both', [P, U, Q], 'A parent opens one app and sees the child\'s schedule, homework, attendance and invoices in one place.', [
+    ['no-more-chats', 'The parent stops scrolling through three chats to find out when the next lesson is.'],
+    ['homework-check', 'A parent sees tonight\'s homework without having to ask the child or the teacher.'],
+    ['attendance-clear', 'A parent checks attendance in the app instead of asking whether the child came to the lesson.'],
+    ['direct-line', 'A parent writes to the school through the app instead of a private message to the teacher.'],
+  ]),
+  t('homework-in-app', 'Домашние задания в приложении', 'both', [P, U, D], 'A student sends homework with a photo from the phone and gets a grade and feedback from the teacher.', [
+    ['photo-of-notebook', 'A student photographs a page of the notebook and attaches it to the task.'],
+    ['feedback-in-one-place', 'The teacher leaves a grade and a comment where the student and the parent both see it.'],
+    ['lost-homework', 'Homework no longer gets lost between messengers, email and paper.'],
+    ['late-evening', 'A student remembers the homework at 9 pm and sends it from the phone in two minutes.'],
+  ]),
+  t('teacher-day-plan', 'План дня учителя', 'school', [P, U, O], 'A teacher opens the day plan and sees the lessons, the students and the groups for today.', [
+    ['morning-glance', 'A teacher checks the whole day in one glance before leaving home.'],
+    ['groups-and-students', 'A teacher who works with both groups and individual students sees them in one plan.'],
+    ['availability', 'A teacher sets weekly availability so the school stops asking when they are free.'],
+    ['earnings-view', 'A teacher sees accrued and paid earnings without asking the office.'],
+  ]),
+  t('lesson-reminders', 'Напоминания о занятиях', 'both', [P, U, Q], 'A student gets a reminder before each lesson, and the schedule sits in the phone calendar.', [
+    ['reminder-before-lesson', 'A reminder arrives before the lesson, so nobody has to text to check the time.'],
+    ['calendar-subscription', 'The family subscribes to the schedule and sees lessons next to everything else in the phone calendar.'],
+    ['quiet-hours', 'Notifications have categories and quiet hours, so a reminder never wakes anyone up.'],
+    ['fewer-no-shows', 'A school wonders how many forgotten lessons a simple reminder could prevent.'],
+  ]),
+  t('reschedule-requests', 'Заявки на перенос', 'both', [P, D, S], 'A student asks to reschedule a lesson in the app, and the school approves the new time.', [
+    ['request-not-chat', 'The request arrives as a request in the app instead of a message lost in a chat.'],
+    ['school-approves', 'The school looks at the request and approves it, so the schedule stays in order.'],
+    ['evening-before', 'A student asks to move a lesson the evening before, and the school approves it in the app.'],
+    ['both-sides-see', 'The student, the parent and the teacher all see the new time right after approval.'],
+  ]),
+  t('monthly-reports', 'Ежемесячные отчёты', 'both', [P, U, O], 'A teacher sends a monthly report that parents actually read.', [
+    ['short-and-specific', 'A monthly report works better when it names one thing the student improved and one thing to practise.'],
+    ['parents-wait', 'A parent wants news about progress without having to ask first.'],
+    ['report-in-app', 'The report arrives in the app, next to the schedule and the homework.'],
+    ['student-sees-too', 'The student sees the report as well, so the conversation at home starts from the same page.'],
+  ]),
+  t('word-practice-game', 'Игра со словами', 'tutor', [P, Q, O], 'Language students practise words as a game with combos and a daily streak.', [
+    ['daily-streak', 'A student keeps a daily streak going because breaking it feels like a small loss.'],
+    ['five-minutes', 'A student practises a few words in five minutes on the way to school.'],
+    ['dictionary-of-own', 'A student builds vocabulary in the dictionary and practises it as a game.'],
+    ['coins-and-rewards', 'Achievements, coins and rewards give a student a small reason to come back tomorrow.'],
+  ]),
+  t('invoices-online-payment', 'Счета и онлайн-оплата', 'school', [P, U, D], 'A parent gets an invoice in the app and pays online instead of the school chasing cash.', [
+    ['invoice-in-app', 'The invoice arrives in the app, with no screenshot of a bank transfer sent to a chat.'],
+    ['remaining-lessons', 'A student and a parent see how many paid lessons are left.'],
+    ['awkward-reminder', 'An invoice does the awkward job of reminding a parent about money.'],
+    ['cash-or-online', 'A school owner wonders whether to stop taking cash at the door completely.'],
+  ]),
+  t('founder-story', 'Илья, украинский разработчик', 'both', [P, O], 'Illia, a Ukrainian developer, built Mimiao for tutors and small schools and asks readers for support.', [
+    ['who-i-am', 'I\'m Illia, a Ukrainian developer, and here is what I built.'],
+    ['why-i-built-it', 'Spreadsheets and chats for schedules, homework and payments were the problem that made Illia build a tool.'],
+    ['building-from-ukraine', 'Building a product from Ukraine, told factually and calmly, with no war details.'],
+    ['ask-for-support', 'A follow, a share or honest feedback helps an independent product reach the tutors who need it.'],
+  ]),
 ];
