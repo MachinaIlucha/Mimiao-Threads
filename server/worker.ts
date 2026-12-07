@@ -61,6 +61,8 @@ async function startAccount(account:Account){
  }
  running.set(account.key,queues);
  for(const [name,cron]of Object.entries(schedules)){const queue=queueName(name,account);await boss.schedule(queue,cron,{}, {tz:'Europe/Kyiv',singletonKey:queue});}
+ // pg-boss keeps schedules across restarts: drop those of jobs that no longer run on a schedule.
+ for(const name of jobNamesFor(account))if(!(name in schedules))await boss.unschedule(queueName(name,account)).catch(()=>{});
 }
 async function stopAccount(key:string){
  for(const queue of running.get(key)??[]){await boss.offWork(queue).catch(()=>{});await boss.unschedule(queue).catch(()=>{});await boss.deleteQueuedJobs(queue).catch(()=>{});}
