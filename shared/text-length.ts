@@ -2,6 +2,12 @@ import { FORMAT_LIMITS, X_FORMAT_LIMITS, type Format } from './formats.js';
 export type PostPlatform = 'threads' | 'x';
 export const X_MAX_LENGTH = 280;
 export const THREADS_MAX_LENGTH = 500;
+/** The writer's length sentence: on X it states the weighted count the length check uses. */
+export function lengthRule(platform: PostPlatform): string {
+ return platform === 'x'
+  ? 'Each variant has between brief.length.min and brief.length.max characters counted the way X counts them: letters, digits, spaces, line breaks and punctuation count 1, each Chinese character and each emoji counts 2. Aim for the middle of the range.'
+  : 'Each variant has between brief.length.min and brief.length.max characters, counting spaces and line breaks.';
+}
 /** Code point ranges X counts as one; everything else counts two (twitter-text v3 weights). */
 const LIGHT: readonly (readonly [number, number])[] = [[0, 4351], [8192, 8205], [8208, 8223], [8242, 8247]];
 const URL = /https?:\/\/\S+/giu;

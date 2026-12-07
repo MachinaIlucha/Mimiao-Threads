@@ -8,6 +8,7 @@ import { englishLanguageErrors, isEnglishText, englishDash, englishPatterns, eng
 import { ukrainianLanguageErrors, isUkrainianText, ukrainianPatterns, ukrainianCommentErrors, ukrainianDash } from './lang/uk.js';
 import { ZIBAO_KNOWLEDGE_EN, ZIBAO_KNOWLEDGE_UK } from './zibao-facts.js';
 import { zibaoThemes } from './zibao-themes.js';
+import { lengthRule } from '../../shared/text-length.js';
 
 const VOICE_COMMON_TAIL = 'Тон: живой, разговорный, дружелюбный, с лёгким юмором, без назидательности и пустой мотивации.\nКитайский: иероглифы только упрощённые; при первом упоминании иероглифа дать пиньинь с тоном и перевод; не придумывать иероглифы, тоны и значения, а если не уверен, не использовать.\nАудитория: люди от 13 лет, которые учат китайский с нуля до среднего уровня и готовятся к HSK.\nАвтор: создатель Zibao, а не преподаватель и не ученик: не писать от первого лица ученика о своих оценках и экзаменах. Ситуации из жизни учеников можно придумывать, без имён, городов и узнаваемых деталей.\nНельзя придумывать функции, цены, сроки, результаты, статистику, отзывы и партнёрства Zibao; факты о приложении только из knowledge. HSK называть «подготовка к HSK», никогда «официальный».';
 const VOICE_FORM = 'Война, болезни и смерть не служат темой.\nФорма: один пост, одна мысль; первая фраза сразу даёт ситуацию или вопрос; короткие абзацы с пустой строкой: пост от 160 знаков делится на два, три или четыре абзаца до 220 знаков; один или два уместных эмодзи, не первым символом; без списков, хештегов, заголовков и Markdown.';
@@ -35,7 +36,7 @@ The brief decides the post: its format, situation, angle, opening, ending and le
 Both variants use brief.situation and brief.angle but start with a different first sentence and lead with a different concrete detail. A variant must not be a synonym rewrite of the other.
 Make the situation concrete: a number of characters, minutes or days, an HSK level, a word with its characters and pinyin. Invent everyday details freely, but no names, surnames, cities or other details that identify a real person.
 Opening: follow brief.opening. Ending: follow brief.ending. Never open in any way listed in brief.neverOpenWith and never end in any way listed in brief.neverEndWith.
-Each variant has between brief.length.min and brief.length.max characters, counting spaces and line breaks.
+${lengthRule(platform)}
 Do not reuse a situation, a turn or a first sentence from sameThemeHistory or recentOpenings: readers have seen them.
 examples show the specificity and rhythm this account's readers respond to. Never copy their topic, structure or phrases.
 The author is the maker of Zibao, an app for learning Chinese: never write as a learner about own exams, scores or study history. Never invent Zibao features, prices, results, statistics, users or testimonials. Only a product post may mention Zibao; it uses only facts from knowledge and contains at most one direct invitation to try, and none at all when brief.invitationAllowed is false.

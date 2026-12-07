@@ -32,3 +32,15 @@ describe('text length', () => {
     expect(checkText('a'.repeat(501), defaults)).toContain('Больше 500 символов');
   });
 });
+
+describe('writer length rule', () => {
+  it('tells the X writer that Chinese characters and emoji count two', async () => {
+    const { packFor } = await import('../server/packs/index');
+    const { registerSupported } = await import('../server/supported');
+    registerSupported();
+    for (const key of ['zibao-en', 'zibao-uk', 'mimiao-en']) {
+      expect(packFor(key).instructions.writer('acct', 'x')).toContain('each Chinese character and each emoji counts 2');
+      expect(packFor(key).instructions.writer('acct', 'threads')).toContain('characters, counting spaces and line breaks.');
+    }
+  });
+});
