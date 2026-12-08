@@ -11,8 +11,8 @@ import { loadAccounts } from './accounts.js';
 
 const ACCOUNT_DIR = new URL('./migrations/', import.meta.url);
 const ROOT_DIR = new URL('./migrations/root/', import.meta.url);
-/** Mimiao seed content (growth sources, Ukrainian drafts). Other account schemas record them as applied without running them. */
-export const PRIMARY_ONLY_MIGRATIONS: ReadonlySet<string> = new Set(['006_growth_research.sql', '007_growth_editorial_drafts.sql']);
+/** Mimiao seed content (growth sources, Ukrainian drafts, founder facts). Other account schemas record them as applied without running them. */
+export const PRIMARY_ONLY_MIGRATIONS: ReadonlySet<string> = new Set(['006_growth_research.sql', '007_growth_editorial_drafts.sql', '018_founder_facts.sql']);
 type Querier = Pick<pg.ClientBase, 'query'>;
 async function sqlFiles(dir: URL) { return (await readdir(dir, { withFileTypes: true })).filter(entry => entry.isFile() && entry.name.endsWith('.sql')).map(entry => entry.name).sort(); }
 async function applyFiles(client: Querier, dir: URL, prefix: string, skip: ReadonlySet<string> = new Set()) {
