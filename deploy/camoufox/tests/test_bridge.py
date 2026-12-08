@@ -71,6 +71,25 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(typed, ["Ok ", "\U0001f605", "\U0001f3a7"])
                 page.evaluate.assert_not_called()
 
+    async def test_fill_inserts_an_emoji_with_its_variation_selector_on_x(self):
+        emoji, selector = chr(0x1F5D3), chr(0xFE0F)
+        text = "Ok " + emoji + selector + " hi"
+        for url, inserted in [("https://x.com/compose/post", True), ("https://www.threads.com/@a", False)]:
+            target = SimpleNamespace(click=AsyncMock(), press=AsyncMock(), press_sequentially=AsyncMock(),
+                                     inner_text=AsyncMock(return_value="Ok " + emoji + (selector if inserted else "")))
+            page = SimpleNamespace(url=url, evaluate=AsyncMock(return_value=True), get_by_role=Mock(return_value=target))
+            await bridge.execute(page, bridge.Command(method="fill", args=[text], steps=[{"method":"get_by_role","args":["textbox"]}]))
+            typed = [c.args[0] for c in target.press_sequentially.await_args_list]
+            if inserted:
+                self.assertEqual(typed, ["Ok ", " hi"])
+                self.assertEqual([c.args[1] for c in page.evaluate.await_args_list], [emoji + selector])
+            else:
+                self.assertEqual(typed, ["Ok ", emoji, selector + " hi"])
+
+    async def test_x_keeps_joined_emoji_in_one_chunk(self):
+        flag = chr(0x1F3F3) + chr(0xFE0F) + chr(0x200D) + chr(0x1F308)
+        self.assertEqual([c for c in bridge.X_SPLIT.split("A " + flag + " b") if c], ["A ", flag, " b"])
+
     async def test_fill_inserts_hanzi_as_text_on_x_only(self):
         hanzi = chr(0x4EBA) + chr(0x53E3)
         text = "Ok, " + hanzi + " (ren)"

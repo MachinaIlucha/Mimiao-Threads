@@ -48,7 +48,11 @@ SUPPLEMENTARY = f"[{chr(0x10000)}-{chr(0x10FFFF)}]"
 CJK_RANGES = ((0x2E80, 0x2FDF), (0x3000, 0x312F), (0x3190, 0x31FF), (0x3400, 0x4DBF), (0x4E00, 0x9FFF), (0xF900, 0xFAFF), (0xFF00, 0xFFEF))
 CJK_RUN = re.compile("[" + "".join(f"{chr(low)}-{chr(high)}" for low, high in CJK_RANGES) + "]+")
 TYPED_SPLIT = re.compile(f"({SUPPLEMENTARY})")
-X_SPLIT = re.compile(f"({SUPPLEMENTARY}|{CJK_RUN.pattern})")
+# What belongs to an emoji: variation selectors, and a zero-width joiner with the next
+# code point. X drops a variation selector typed on its own after an inserted emoji
+# (seen 2026-12-08) but keeps it when both go in together, so they form one chunk.
+EMOJI_TAIL = f"(?:[{chr(0xFE0E)}{chr(0xFE0F)}]|{chr(0x200D)}[^\n])"
+X_SPLIT = re.compile(f"({SUPPLEMENTARY}{EMOJI_TAIL}*|{CJK_RUN.pattern})")
 # Typing is one key at a time and the whole run counts against one timeout. On the
 # 2 GB server a 173-character run took over 15 s (2026-12-07), so typing gets 60 s;
 # the command as a whole is still capped at 90 s.
@@ -228,7 +232,8 @@ async def execute(page, command):
         for chunk in (X_SPLIT if on_x else TYPED_SPLIT).split(args[0].replace("\r\n", "\n")):
             if not chunk:
                 continue
-            supplementary = len(chunk) == 1 and ord(chunk) > 0xffff
+            # A lone emoji, or on X an emoji with its tail; other chunks start below U+10000.
+            supplementary = ord(chunk[0]) > 0xffff
             inserted = on_x and (supplementary or CJK_RUN.fullmatch(chunk) is not None)
             # Caret positions the chunk takes: one per emoji, one per Chinese character.
             steps = 1 if supplementary else len(chunk)
