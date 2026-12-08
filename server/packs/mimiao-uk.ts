@@ -11,11 +11,11 @@ import { isProductCta, mentionsProduct } from '../domain/product-cta.js';
 import { commentErrors } from '../domain/engagement.js';
 import { WRITER_INSTRUCTION, REVIEW_INSTRUCTION, LAYOUT_INSTRUCTION, REPLY_INSTRUCTION, THREAD_REPLY_INSTRUCTION, SEED_REPLY_EXAMPLES, COMPOSER_SAMPLE, REPLY_SAMPLE, variantInstruction } from './mimiao-text.js';
 
-/** Audience hints sent to the writer (moved verbatim from post-writer.ts AUDIENCE_HINT). */
+/** Audience hints sent to the writer. */
 export const MIMIAO_AUDIENCE_HINTS = {
-  tutor: 'Репетиторы и частные преподаватели; обращение, если оно есть: «Репетитори,» или «Викладачі,»',
-  school: 'Владельцы частных школ и учебных центров; обращение, если оно есть: «Власники шкіл,»',
-  both: 'Репетиторы и владельцы школ; обращение, если оно есть, по ситуации',
+  tutor: 'Репетиторы и частные преподаватели',
+  school: 'Владельцы частных школ и учебных центров',
+  both: 'Репетиторы и владельцы школ',
 } as const;
 let built: ContentPack | undefined;
 export function mimiaoUkPack(): ContentPack {

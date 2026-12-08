@@ -1,10 +1,11 @@
 import { DateTime } from 'luxon';
-import type { Format } from '../../shared/formats.js';
+import { FORMATS, isFormat, type Format } from '../../shared/formats.js';
 import { OPENINGS, ENDINGS, type Opening, type Ending } from './patterns.js';
 import { pack } from '../packs/index.js';
 import { type Theme, type ThemeAngle, type Audience } from './themes.js';
 import { stableHash } from './stable-hash.js';
 import { currentAccount, isPrimary } from '../account.js';
+import { HOOKS_BY_FORMAT, HOOK_SURFACE, SHAPES_BY_FORMAT, shapesFor, bandsFor, type Hook, type Band, type EmojiPlace } from './devices.js';
 
 /** Hash seed of a day: the primary keeps the historic order; other accounts get their own, so two accounts of one pack do not pick the same themes on the same day. */
 const seed = (day: string) => isPrimary() ? day : `${day}|${currentAccount().key}`;
@@ -16,7 +17,14 @@ export interface Brief {
   theme: string;
   angle: string;
   audience: Audience;
-  /** Requested patterns, never contained in the matching avoid list. */
+  /** Rhetorical device of the first sentence (devices.ts). */
+  hook: Hook;
+  /** Key of the post skeleton in SHAPES_BY_FORMAT[format]. */
+  shape: string;
+  /** Soft length target inside the format limits. */
+  band: Band;
+  emojiPlace: EmojiPlace;
+  /** Opening class the hook produces (HOOK_SURFACE[hook]) and the requested ending; never contained in the matching avoid list. */
   opening: Opening;
   ending: Ending;
   /** Hard bans checked on the written text. */
@@ -27,29 +35,16 @@ export interface Brief {
 }
 /** One earlier post: its theme, its angle (null for posts recognised by legacyThemeOf) and when it went out. `at` is ISO or SQL timestamp text. */
 export interface ThemeUse { theme: string; angle: string | null; at: string }
-export interface BriefInput { day: string; formats: readonly Format[]; usage: readonly ThemeUse[]; dayPosts?: readonly { text: string }[]; evidenceIds?: readonly string[] }
+export interface BriefInput { day: string; formats: readonly Format[]; usage: readonly ThemeUse[]; dayPosts?: readonly { text: string; format?: string | null }[]; evidenceIds?: readonly string[]; /** Ids among evidenceIds whose record is of kind founder. */ founderEvidenceIds?: readonly string[] }
 
-export const OPENINGS_BY_FORMAT: Readonly<Record<Format, readonly Opening[]>> = {
-  dilemma: ['address', 'statement', 'number'],
-  question: ['address', 'question'],
-  story: ['quote', 'number', 'statement'],
-  opinion: ['statement', 'address'],
-  useful: ['address', 'statement', 'number'],
-  product: ['statement', 'question', 'address'],
-};
-export const ENDINGS_BY_FORMAT: Readonly<Record<Format, readonly Ending[]>> = {
-  dilemma: ['binary'],
-  question: ['question'],
-  story: ['question', 'statement', 'binary'],
-  opinion: ['agree', 'question', 'statement'],
-  useful: ['question', 'statement'],
-  product: ['statement', 'question'],
-};
+/** Opening classes and endings a format can be asked for, derived from its hooks and shapes. */
+export const OPENINGS_BY_FORMAT: Readonly<Record<Format, readonly Opening[]>> = Object.fromEntries(FORMATS.map(f => [f, [...new Set(HOOKS_BY_FORMAT[f].map(h => HOOK_SURFACE[h]))]])) as unknown as Record<Format, readonly Opening[]>;
+export const ENDINGS_BY_FORMAT: Readonly<Record<Format, readonly Ending[]>> = Object.fromEntries(FORMATS.map(f => [f, [...new Set(SHAPES_BY_FORMAT[f].flatMap(s => s.endings))]])) as unknown as Record<Format, readonly Ending[]>;
 /** Openings no brief may request. A retold opening invents a narrator: «Репетиторка розповіла:» (owner decision 2026-11-23). */
 export const NEVER_OPENINGS: readonly Opening[] = ['retold'];
-/** Caps for a ten-post day; capFor scales them to other day sizes. */
-export const OPENING_CAP: Readonly<Record<Opening, number>> = { retold: 1, address: 4, quote: 2, number: 2, question: 3, statement: 4 };
-export const ENDING_CAP: Readonly<Record<Ending, number>> = { agree: 1, binary: 4, question: 6, statement: 5 };
+/** Caps for a ten-post day; capFor scales them to other day sizes. Most hooks produce a statement opening, so it is not capped in practice. */
+export const OPENING_CAP: Readonly<Record<Opening, number>> = { retold: 1, address: 1, quote: 2, number: 2, question: 3, statement: 10 };
+export const ENDING_CAP: Readonly<Record<Ending, number>> = { agree: 1, binary: 2, question: 4, statement: 7 };
 export function capFor(capForTen: number, dayTotal: number): number { return Math.max(1, Math.round(capForTen * dayTotal / 10)); }
 
 function cmp(x: number, y: number): number { return x < y ? -1 : x > y ? 1 : 0; }
@@ -96,20 +91,39 @@ function pick<T extends string>(options: readonly T[], banned: readonly T[], rot
 }
 
 export function buildBriefs(input: BriefInput): Brief[] {
-  const dayPosts = input.dayPosts ?? [], evidenceIds = input.evidenceIds ?? [];
+  const dayPosts = input.dayPosts ?? [], evidenceIds = input.evidenceIds ?? [], founderIds = new Set(input.founderEvidenceIds ?? []);
   const p = pack();
   const { themes, angles } = lastUse(input.usage);
   const dayTotal = Math.max(input.formats.length + dayPosts.length, 1);
-  const openCount = new Map<Opening, number>(), endCount = new Map<Ending, number>();
+  const openCount = new Map<Opening, number>(), endCount = new Map<Ending, number>(), ordinal = new Map<Format, number>();
   for (const post of dayPosts) {
     const o = p.openingOf(post.text), e = p.endingOf(post.text);
     openCount.set(o, (openCount.get(o) ?? 0) + 1);
     endCount.set(e, (endCount.get(e) ?? 0) + 1);
+    if (isFormat(post.format)) ordinal.set(post.format, (ordinal.get(post.format) ?? 0) + 1);
   }
-  let previousOpening: Opening | null = dayPosts.length ? p.openingOf(dayPosts[dayPosts.length - 1].text) : null;
+  // Rotation is a pure function of the day and the post's ordinal, so it needs no stored state and survives top-ups.
+  const parsed = Date.parse(`${input.day}T00:00:00Z`);
+  const dayNumber = Number.isFinite(parsed) ? Math.floor(parsed / 86_400_000) : 0;
+  const offset = isPrimary() ? 0 : stableHash(currentAccount().key) % 997;
+  const bands = bandsFor(currentAccount().platform);
+  const usedHooks = new Set<Hook>();
+  let previousHook: Hook | null = null;
   const chosen = new Set<string>();
   let productIndex = 0;
   const briefs: Brief[] = [];
+  // Shapes follow the rotation alone, so they are known up front. An ending that a shape forces (it allows only one) is counted
+  // before the other posts choose, so the free posts do not pile onto the same ending.
+  const planned = input.formats.map(format => {
+    const evidenceId = format === 'product' ? (evidenceIds[productIndex++] ?? null) : null;
+    const perDay = Math.max(1, p.formatSequence.filter(f => f === format).length);
+    const rotation = offset + dayNumber * perDay + (ordinal.get(format) ?? 0);
+    ordinal.set(format, (ordinal.get(format) ?? 0) + 1);
+    const shapes = shapesFor(format, !!evidenceId && founderIds.has(evidenceId));
+    const shape = shapes[rotation % shapes.length];
+    if (shape.endings.length === 1) endCount.set(shape.endings[0], (endCount.get(shape.endings[0]) ?? 0) + 1);
+    return { evidenceId, rotation, shapes, shape };
+  });
   input.formats.forEach((format, index) => {
     const compatible = p.themes.filter(t => t.formats.includes(format));
     if (!compatible.length) throw new Error(`No theme supports the ${format} format`);
@@ -117,19 +131,40 @@ export function buildBriefs(input: BriefInput): Brief[] {
     const theme = rankThemes(fresh.length ? fresh : compatible, input.day, themes)[0];
     chosen.add(theme.key);
     const angle = rankAngles(theme, input.day, angles, new Set())[0];
-    const bannedOpenings = OPENINGS.filter(o => NEVER_OPENINGS.includes(o) || (openCount.get(o) ?? 0) >= capFor(OPENING_CAP[o], dayTotal) || o === previousOpening);
-    const rotationO = stableHash(`${seed(input.day)}|opening|${index}`);
-    const opening = pick(OPENINGS_BY_FORMAT[format], bannedOpenings, rotationO) ?? pick(OPENINGS, bannedOpenings, rotationO) ?? OPENINGS_BY_FORMAT[format][0];
+    const { evidenceId, rotation, shapes, shape } = planned[index];
+
     const bannedEndings = ENDINGS.filter(e => (endCount.get(e) ?? 0) >= capFor(ENDING_CAP[e], dayTotal));
     const rotationE = stableHash(`${seed(input.day)}|ending|${index}`);
-    const ending = pick(ENDINGS_BY_FORMAT[format], bannedEndings, rotationE) ?? pick(ENDINGS, bannedEndings, rotationE) ?? ENDINGS_BY_FORMAT[format][0];
+    // Ending caps only choose among the shape's own endings; a forced ending was counted above.
+    const forced = shape.endings.length === 1;
+    const ending = forced ? shape.endings[0] : pick(shape.endings, bannedEndings, rotationE) ?? shape.endings[rotationE % shape.endings.length];
+
+    const cappedOpenings = OPENINGS.filter(o => NEVER_OPENINGS.includes(o) || (openCount.get(o) ?? 0) >= capFor(OPENING_CAP[o], dayTotal));
+    const options = HOOKS_BY_FORMAT[format];
+    const capped = (h: Hook) => cappedOpenings.includes(HOOK_SURFACE[h]);
+    const rotationH = rotation + Math.floor(rotation / shapes.length);
+    const hook: Hook = pick(options, options.filter(h => capped(h) || usedHooks.has(h) || h === previousHook), rotationH)
+      ?? pick(options, options.filter(h => capped(h) || h === previousHook), rotationH)
+      ?? pick(options, options.filter(capped), rotationH)
+      ?? options.find(h => HOOK_SURFACE[h] === 'statement') ?? options[0];
+    const opening = HOOK_SURFACE[hook];
+    // A post opens with an address or a question only when its hook asks for it.
+    const avoid = new Set<Opening>(cappedOpenings);
+    if (hook !== 'address') avoid.add('address');
+    if (hook !== 'question') avoid.add('question');
+    avoid.delete(opening);
+
     openCount.set(opening, (openCount.get(opening) ?? 0) + 1);
-    endCount.set(ending, (endCount.get(ending) ?? 0) + 1);
-    previousOpening = opening;
+    if (!forced) endCount.set(ending, (endCount.get(ending) ?? 0) + 1);
+    usedHooks.add(hook);
+    previousHook = hook;
+    const turn = offset + dayNumber + dayPosts.length + index;
     briefs.push({
-      index, format, theme: theme.key, angle: angle.key, audience: theme.audience, opening, ending,
-      avoidOpenings: bannedOpenings.filter(o => o !== opening), avoidEndings: bannedEndings.filter(e => e !== ending),
-      evidenceId: format === 'product' ? (evidenceIds[productIndex++] ?? null) : null,
+      index, format, theme: theme.key, angle: angle.key, audience: theme.audience,
+      hook, shape: shape.key, band: bands[turn % bands.length], emojiPlace: turn % 2 === 0 ? 'inside' : 'end',
+      opening, ending,
+      avoidOpenings: OPENINGS.filter(o => avoid.has(o)), avoidEndings: bannedEndings.filter(e => e !== ending),
+      evidenceId,
     });
   });
   return briefs;

@@ -44,7 +44,7 @@ export async function generateQuotaPosts(day:string,needed:number,s:Settings):Pr
  const dayPosts=dayPostsFor(history,day);
  const formats=formatsNeeded(dayPosts.map(p=>p.format),POSTS_PER_DAY,await formatSequence()).slice(0,needed);
  for(let i=0;formats.length<needed;i++)formats.push(PAD_FORMATS[i%PAD_FORMATS.length]);
- const briefs=buildBriefs({day,formats:orderFormats(formats,day),usage:themeUsage(history),dayPosts,evidenceIds:evidence.map(e=>e.id)});
+ const briefs=buildBriefs({day,formats:orderFormats(formats,day),usage:themeUsage(history),dayPosts,evidenceIds:evidence.map(e=>e.id),founderEvidenceIds:evidence.filter(e=>e.kind==='founder').map(e=>e.id)});
  const result=await writeBriefs(briefs,{day,settings:s,history,evidence,examples,deadline:Date.now()+QUOTA_DEADLINE_MS});
  const posts=result.posts.map(p=>({text:p.text,alternative:p.alternative,category:FORMAT_CATEGORY[p.brief.format],format:p.brief.format,theme:p.brief.theme,angle:p.brief.angle,topic:p.topic,reason:p.reason,evidenceId:p.evidenceId,hypothesis:p.hypothesis,sources:p.sourceUrls}));
  return {posts,error:posts.length<needed?(result.failures.join('; ').slice(0,1500)||'Не удалось подготовить посты'):null};

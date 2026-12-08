@@ -31,11 +31,11 @@ describe('adjustedSequence', () => {
   it('moves one slot from the weakest to the strongest format', () => {
     const result = adjustedSequence([{ format: 'dilemma', posts: 25, score: 0.6 }, { format: 'question', posts: 25, score: 1.5 }]);
     expect(result).toHaveLength(10);
-    expect(count(result, 'dilemma')).toBe(2);
+    expect(count(result, 'dilemma')).toBe(1);
     expect(count(result, 'question')).toBe(3);
     expect(count(result, 'product')).toBe(1);
-    expect(FORMAT_SEQUENCE.lastIndexOf('dilemma')).toBe(8);
-    expect(result[8]).toBe('question');
+    expect(FORMAT_SEQUENCE.lastIndexOf('dilemma')).toBe(7);
+    expect(result[7]).toBe('question');
   });
 
   it('never touches product and respects the slot bounds', () => {

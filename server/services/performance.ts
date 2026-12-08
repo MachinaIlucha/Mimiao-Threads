@@ -1,6 +1,6 @@
 import { DateTime } from 'luxon';
 import { sql, rows } from '../db.js';
-import { FORMATS, adjustedSequence, type Format } from '../../shared/formats.js';
+import { FORMATS, type Format } from '../../shared/formats.js';
 import { pack } from '../packs/index.js';
 import { median } from '../domain/editorial.js';
 import { ZONE } from '../domain/schedule.js';
@@ -43,7 +43,7 @@ export async function measuredPosts(days = PERFORMANCE_DAYS): Promise<MeasuredPo
    WHERE p.format IS NOT NULL AND p.root_id IS NULL AND p.status='published' AND m.views IS NOT NULL AND m.age_hours>=24 AND p.published_at>now()-make_interval(days=>${days}) ORDER BY m.views DESC`);
 }
 export async function formatPerformance(days = PERFORMANCE_DAYS): Promise<FormatStat[]> { return formatStats(await measuredPosts(days)); }
-/** The daily format mix adjusted by measured performance; the base mix on any error. */
+/** The daily format mix of the content pack. Measurements no longer move slots: the metrics job is not scheduled, so they would be stale. */
 export async function formatSequence(): Promise<Format[]> {
-  try { return adjustedSequence(await formatPerformance(), pack().formatSequence); } catch { return [...pack().formatSequence]; }
+  return [...pack().formatSequence];
 }

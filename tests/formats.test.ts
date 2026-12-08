@@ -4,7 +4,7 @@ import { FORMATS, FORMAT_CATEGORY, FORMAT_LIMITS, FORMAT_RULES, formatMix, forma
 it('gives the ten-post mix', () => {
   const counts: Record<string, number> = {};
   for (const format of formatMix(10)) counts[format] = (counts[format] ?? 0) + 1;
-  expect(counts).toEqual({ dilemma: 3, question: 2, story: 2, opinion: 1, useful: 1, product: 1 });
+  expect(counts).toEqual({ dilemma: 2, question: 2, story: 2, opinion: 2, useful: 1, product: 1 });
 });
 
 it('uses prefixes of the sequence for smaller days', () => {
@@ -19,7 +19,7 @@ it('uses prefixes of the sequence for smaller days', () => {
 it('reports formats still missing', () => {
   const needed = formatsNeeded(['dilemma', 'story', null, 'legacy'], 10);
   expect(needed).toHaveLength(8);
-  expect(needed.filter(f => f === 'dilemma')).toHaveLength(2);
+  expect(needed.filter(f => f === 'dilemma')).toHaveLength(1);
   expect(needed.filter(f => f === 'story')).toHaveLength(1);
   expect(formatsNeeded([], 3)).toEqual(formatMix(3));
 });

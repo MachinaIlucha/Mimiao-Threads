@@ -7,14 +7,16 @@ import type { Settings } from '../../shared/types.js';
 import { FORMAT_CATEGORY, type Format } from '../../shared/formats.js';
 import { withNextAngle, type Brief, type ThemeUse } from '../domain/briefs.js';
 import { firstSentence } from '../domain/patterns.js';
+import { firstWords, endingStart, emojisOf, numericTokens } from '../domain/sameness.js';
 import { checkText, similarity } from '../domain/editorial.js';
 import { autoParagraphs, postLayoutErrors } from '../domain/thread-layout.js';
 import { pack } from '../packs/index.js';
 import { currentAccount } from '../account.js';
 import { formatLimitsFor, postLength } from '../../shared/text-length.js';
 import { examplesFor } from '../domain/examples.js';
+import { HOOK_RULES, EMOJI_RULES, shapeOf, bandRange, bandsFor } from '../domain/devices.js';
 import { ZONE } from '../domain/schedule.js';
-import { bestExamples, measuredPosts } from './performance.js';
+import { stableHash } from '../domain/stable-hash.js';
 export { WRITER_INSTRUCTION, REVIEW_INSTRUCTION } from '../packs/mimiao-text.js';
 
 export interface HistoryPost { id: string; text: string; theme: string | null; angle: string | null; format: string | null; status: string; at: string }
@@ -32,13 +34,15 @@ export interface WriterContext {
   onProgress?: () => Promise<void>;
 }
 export interface WrittenPost { brief: Brief; text: string; alternative: string; topic: string; reason: string; evidenceId: string | null; hypothesis: 'transition' | 'accounting' | null; sourceUrls: string[] }
-export interface WriteResult { posts: WrittenPost[]; failures: string[] }
+export interface WriteResult { posts: WrittenPost[]; failures: string[]; /** Every variant rejected by the deterministic checks, with its reasons. */ rejections: string[] }
 
 export const WRITER_CONCURRENCY = 3;
 export const PROVIDER_FAILURE_LIMIT = 3;
 /** Owner rule in the stored voice: at most two direct commercial invitations a week. */
 export const WEEKLY_INVITATION_LIMIT = 2;
-const SAME_THEME_LIMIT = 6, RECENT_OPENINGS = 20, REVIEW_RECENT = 40, CHECK_HISTORY = 200;
+const SAME_THEME_LIMIT = 6, RECENT_OPENINGS = 30, REVIEW_RECENT = 40, CHECK_HISTORY = 200;
+/** How far back a new post may not repeat a start, an ending start or an emoji. */
+const RECENT_FIRST_WORDS = 30, RECENT_ENDING_STARTS = 10, RECENT_EMOJI = 10;
 
 
 
@@ -63,8 +67,8 @@ export async function loadWriterData(): Promise<{ history: HistoryPost[]; eviden
     AND p.status IN ('draft','scheduled','published','publishing','unknown','blocked','missed')
   ) usage ON true WHERE s.confirmed AND (s.kind<>'customer' OR s.permission)
    ORDER BY usage.last_used ASC NULLS FIRST,s.created_at DESC,s.id LIMIT 20`) : [];
-  let examples: NonNullable<WriterContext['examples']>;
-  try { examples = bestExamples(await measuredPosts()); } catch { examples = {}; }
+  // Measured best posts are not used as examples: the metrics job is not scheduled, so the same frozen posts would be shown for weeks.
+  const examples: NonNullable<WriterContext['examples']> = {};
   return { history, evidence, examples };
 }
 
@@ -118,8 +122,19 @@ export function invitationAllowed(history: readonly HistoryPost[], now = Date.no
   return history.filter(post => Date.parse(post.at) >= since && pack().isProductCta(post.text, post.format ?? '')).length < WEEKLY_INVITATION_LIMIT;
 }
 
+export interface RecentSurface { firstWords: string[]; endingStarts: string[]; emoji: string[] }
+/** How the newest posts look on the surface: how they start, how their last sentence starts and which emoji they use. `history` is newest first. */
+export function recentSurface(history: readonly { text: string }[]): RecentSurface {
+  const unique = (values: string[]) => [...new Set(values.filter(Boolean))];
+  return {
+    firstWords: unique(history.slice(0, RECENT_FIRST_WORDS).map(post => firstWords(post.text))),
+    endingStarts: unique(history.slice(0, RECENT_ENDING_STARTS).map(post => endingStart(post.text))),
+    emoji: unique(history.slice(0, RECENT_EMOJI).flatMap(post => emojisOf(post.text))),
+  };
+}
+
 /** Deterministic problems of one written variant. */
-export function variantErrors(text: string, brief: Brief, settings: Settings, history: readonly string[], invitation = true): string[] {
+export function variantErrors(text: string, brief: Brief, settings: Settings, history: readonly string[], invitation = true, recent: RecentSurface = { firstWords: [], endingStarts: [], emoji: [] }): string[] {
   const errors: string[] = [], p = pack();
   const platformKey = currentAccount().platform, length = postLength(platformKey, text), limits = formatLimitsFor(platformKey, p.formatLimits)[brief.format];
   if (length < limits.min || length > limits.max) errors.push(`Длина ${length} знаков вне диапазона от ${limits.min} до ${limits.max} для формата ${brief.format}`);
@@ -131,7 +146,16 @@ export function variantErrors(text: string, brief: Brief, settings: Settings, hi
   if (brief.avoidEndings.includes(ending)) errors.push(`Концовка «${ending}» запрещена для этого поста`);
   if (brief.format !== 'product' && p.mentionsProduct(text)) errors.push('Этот формат не упоминает Mimiao и CRM');
   if (brief.format !== 'product' && p.isProductCta(text, FORMAT_CATEGORY[brief.format])) errors.push('Призыв к действию допустим только в посте о продукте');
-  if (brief.format === 'product' && !invitation && p.isProductCta(text, 'product')) errors.push('Недельный лимит прямых приглашений исчерпан: заметка без призыва');
+  const founder = !!shapeOf(brief.format, brief.shape)?.founder;
+  if (brief.format === 'product' && founder && p.isProductCta(text, 'product')) errors.push('Заметка основателя пишется без призыва попробовать');
+  else if (brief.format === 'product' && !invitation && p.isProductCta(text, 'product')) errors.push('Недельный лимит прямых приглашений исчерпан: заметка без призыва');
+  const start = firstWords(text), endStart = endingStart(text);
+  // The address hook is capped at one post a day and has few vocatives to choose from, so its first words are not compared.
+  if (brief.hook !== 'address' && start && recent.firstWords.includes(start)) errors.push(`Начало «${start}» уже было в недавних постах`);
+  if (endStart && recent.endingStarts.includes(endStart)) errors.push(`Последняя фраза снова начинается с «${endStart}»`);
+  const reused = emojisOf(text).filter(e => recent.emoji.includes(e));
+  if (reused.length) errors.push(`Эмодзи ${reused.join(' ')} уже были в недавних постах`);
+  if (numericTokens(firstSentence(text)) > 2) errors.push('В первой фразе больше двух чисел');
   return errors;
 }
 
@@ -140,19 +164,27 @@ export function writerInput(brief: Brief, ctx: WriterContext) {
   const p = pack();
   const theme = p.themeByKey(brief.theme), angle = theme?.angles.find(a => a.key === brief.angle);
   const record = brief.evidenceId ? ctx.evidence.find(e => e.id === brief.evidenceId) : undefined;
+  const platformKey = currentAccount().platform;
+  const shape = shapeOf(brief.format, brief.shape), founder = !!shape?.founder;
+  const surface = recentSurface(ctx.history);
   return {
     brief: {
-      format: brief.format, formatRules: p.formatRules[brief.format], length: formatLimitsFor(currentAccount().platform, p.formatLimits)[brief.format],
-      audience: p.audienceHints[brief.audience] ?? '', theme: theme?.label ?? brief.theme, situation: theme?.seed ?? '', angle: angle?.seed ?? '',
-      opening: p.openingRules[brief.opening], ending: p.endingRules[brief.ending],
+      format: brief.format, formatRules: p.formatRules[brief.format], shape: shape?.rule ?? '',
+      length: bandRange(formatLimitsFor(platformKey, p.formatLimits)[brief.format], brief.band, bandsFor(platformKey)),
+      audience: p.audienceHints[brief.audience] ?? '', theme: theme?.label ?? brief.theme,
+      situation: founder ? '' : theme?.seed ?? '', angle: founder ? '' : angle?.seed ?? '',
+      opening: brief.hook === 'address' ? p.openingRules.address : HOOK_RULES[brief.hook], ending: p.endingRules[brief.ending],
       neverOpenWith: brief.avoidOpenings.map(o => p.openingRules[o]), neverEndWith: brief.avoidEndings.map(e => p.endingRules[e]),
-      invitationAllowed: brief.format === 'product' && invitationAllowed(ctx.history),
+      neverStartWith: surface.firstWords, neverStartLastSentenceWith: surface.endingStarts,
+      emoji: EMOJI_RULES[brief.emojiPlace],
+      neverUseEmoji: surface.emoji,
+      invitationAllowed: brief.format === 'product' && !founder && invitationAllowed(ctx.history),
     },
     knowledge: ctx.settings.knowledge, voice: ctx.settings.voice, forbidden: ctx.settings.forbidden, preferences: ctx.settings.preferred,
     evidence: usable(record) ? { title: record.title, text: record.text, url: record.url, kind: record.kind } : null,
     sameThemeHistory: sameThemeTexts(ctx.history, brief.theme),
     recentOpenings: ctx.history.slice(0, RECENT_OPENINGS).map(post => firstSentence(post.text)),
-    examples: examplesFor(brief.format, brief.theme, 2, ctx.examples, p.seedExamples, p.retellsNarrator),
+    examples: examplesFor(brief.format, brief.theme, 1, ctx.examples, p.seedExamples, p.retellsNarrator, stableHash(`${ctx.day}|example|${brief.index}`), brief.shape),
   };
 }
 
@@ -162,7 +194,8 @@ function reviewInput(drafts: readonly Draft[], ctx: WriterContext) {
     knowledge: ctx.settings.knowledge,
     items: drafts.map(draft => {
       const theme = p.themeByKey(draft.brief.theme);
-      return { index: draft.brief.index, format: draft.brief.format, formatRules: p.formatRules[draft.brief.format], theme: theme?.label ?? draft.brief.theme, situation: theme?.seed ?? '', angle: theme?.angles.find(a => a.key === draft.brief.angle)?.seed ?? '', variants: draft.variants, sameThemeHistory: sameThemeTexts(ctx.history, draft.brief.theme) };
+      const record = draft.brief.evidenceId ? ctx.evidence.find(e => e.id === draft.brief.evidenceId) : undefined;
+      return { index: draft.brief.index, format: draft.brief.format, formatRules: p.formatRules[draft.brief.format], shape: shapeOf(draft.brief.format, draft.brief.shape)?.rule ?? '', theme: theme?.label ?? draft.brief.theme, situation: theme?.seed ?? '', angle: theme?.angles.find(a => a.key === draft.brief.angle)?.seed ?? '', variants: draft.variants, evidence: usable(record) ? record.text : null, sameThemeHistory: sameThemeTexts(ctx.history, draft.brief.theme) };
     }),
     recentPosts: ctx.history.slice(0, REVIEW_RECENT).map(post => post.text),
   };
@@ -173,6 +206,8 @@ export async function writeBriefs(briefs: readonly Brief[], ctx: WriterContext):
   const usage = themeUsage(ctx.history);
   const historyTexts = ctx.history.slice(0, CHECK_HISTORY).map(post => post.text);
   const invitation = invitationAllowed(ctx.history);
+  const surface = recentSurface(ctx.history);
+  const rejections: string[] = [];
   let providerFailures = 0, stopped = false;
   const canStart = () => !stopped && Date.now() < ctx.deadline;
 
@@ -184,8 +219,8 @@ export async function writeBriefs(briefs: readonly Brief[], ctx: WriterContext):
       const valid: Variant[] = [], problems: string[] = [];
       out.variants.forEach((variant, i) => {
         const text = autoParagraphs(variant.text), id: 'A' | 'B' = i === 0 ? 'A' : 'B';
-        const errors = variantErrors(text, brief, ctx.settings, historyTexts, invitation);
-        if (errors.length) problems.push(`${id}: ${errors.join('; ')}`); else valid.push({ id, text });
+        const errors = variantErrors(text, brief, ctx.settings, historyTexts, invitation, surface);
+        if (errors.length) { problems.push(`${id}: ${errors.join('; ')}`); rejections.push(`${label(brief)} ${id}: ${errors.join('; ')}`); } else valid.push({ id, text });
       });
       if (!valid.length) { failures.push(`${label(brief)}: ${problems.join(' | ')}`); return null; }
       return { brief, topic: out.topic.trim() || (pack().themeByKey(brief.theme)?.label ?? brief.theme), reason: out.reason.trim(), variants: valid };
@@ -224,7 +259,7 @@ export async function writeBriefs(briefs: readonly Brief[], ctx: WriterContext):
   briefs.forEach((brief, i) => { if (first[i] === undefined) failures.push(`${label(brief)}: не начат, истёк срок или провайдер недоступен`); });
   const written = first.filter((d): d is Draft => !!d);
   const firstReview = await review(written);
-  if (!firstReview) return { posts: [], failures };
+  if (!firstReview) return { posts: [], failures, rejections };
   const results = new Map<number, Chosen>();
   const retry: Brief[] = [];
   briefs.forEach((brief, i) => {
@@ -250,13 +285,21 @@ export async function writeBriefs(briefs: readonly Brief[], ctx: WriterContext):
   }
 
   const posts: WrittenPost[] = [];
+  // Posts of one batch are written at the same time and cannot see each other: compare them here.
+  const collides = (text: string) => {
+    const start = firstWords(text), endStart = endingStart(text), emoji = emojisOf(text);
+    return posts.some(post => (!!start && firstWords(post.text) === start) || (!!endStart && endingStart(post.text) === endStart) || emojisOf(post.text).some(e => emoji.includes(e)));
+  };
   for (const brief of briefs) {
     const chosen = results.get(brief.index);
     if (!chosen) continue;
-    if (posts.some(post => similarity(post.text, chosen.text) >= 0.6)) { failures.push(`${label(brief)}: повторяет другой пост этого дня`); continue; }
+    let text = chosen.text, alternative = chosen.alternative;
+    // Another post of this batch starts, ends or decorates the same way: take the second variant when it does not. A post is never dropped for this.
+    if (alternative && collides(text) && !collides(alternative)) [text, alternative] = [alternative, text];
+    if (posts.some(post => similarity(post.text, text) >= 0.6)) { failures.push(`${label(brief)}: повторяет другой пост этого дня`); continue; }
     const record = chosen.brief.evidenceId ? ctx.evidence.find(e => e.id === chosen.brief.evidenceId) : undefined;
     const source = usable(record) ? record : undefined;
-    posts.push({ brief: chosen.brief, text: chosen.text, alternative: chosen.alternative, topic: chosen.topic.slice(0, 200), reason: chosen.reason.slice(0, 1500), evidenceId: source?.id ?? null, hypothesis: source?.hypothesis ?? null, sourceUrls: source?.url ? [source.url] : [] });
+    posts.push({ brief: chosen.brief, text, alternative, topic: chosen.topic.slice(0, 200), reason: chosen.reason.slice(0, 1500), evidenceId: source?.id ?? null, hypothesis: source?.hypothesis ?? null, sourceUrls: source?.url ? [source.url] : [] });
   }
-  return { posts, failures };
+  return { posts, failures, rejections };
 }

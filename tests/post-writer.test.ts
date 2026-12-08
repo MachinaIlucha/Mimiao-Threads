@@ -12,16 +12,19 @@ import { AppError, ProviderError } from '../server/errors.js';
 import { buildBriefs, OPENINGS_BY_FORMAT, ENDINGS_BY_FORMAT, type Brief } from '../server/domain/briefs';
 import { orderFormats } from '../server/domain/post-formats';
 import { openingOf, endingOf } from '../server/domain/patterns';
+import { HOOK_RULES, shapeOf } from '../server/domain/devices';
+import { pack } from '../server/packs/index';
+import { formatLimitsFor } from '../shared/text-length';
 import { FORMATS, formatMix } from '../shared/formats';
 import {
-  dayPostsFor, invitationAllowed, kyivDayOf, loadWriterData, themeUsage, toCandidate, variantErrors, writeBriefs,
+  dayPostsFor, invitationAllowed, kyivDayOf, loadWriterData, themeUsage, toCandidate, variantErrors, writeBriefs, writerInput, recentSurface,
   type EvidenceRecord, type HistoryPost, type WriterContext, type WrittenPost,
 } from '../server/services/post-writer';
 import { briefSpec, textFor } from './helpers/brief-text';
 
 const day = '2026-11-20';
 const gen = vi.mocked(generate);
-const spec = (b: Brief) => ({ format: b.format, opening: b.opening, ending: b.ending });
+const spec = (b: Brief) => ({ format: b.format, hook: b.hook, opening: b.opening, ending: b.ending });
 const calls = (kind: string) => gen.mock.calls.filter(call => call[0] === kind);
 const input = (call: unknown[]): any => call[2];
 
@@ -56,9 +59,9 @@ beforeEach(() => {
 describe('post writer helpers', () => {
   it('checks that the text helper satisfies every brief pattern', () => {
     for (const format of FORMATS) for (const opening of OPENINGS_BY_FORMAT[format]) for (const ending of ENDINGS_BY_FORMAT[format]) {
-      const brief: Brief = { index: 0, format, theme: 'x', angle: 'y', audience: 'both', opening, ending, avoidOpenings: [], avoidEndings: [], evidenceId: null };
+      const brief: Brief = { index: 0, format, theme: 'x', angle: 'y', audience: 'both', hook: 'scene', shape: 'x', band: 'medium', emojiPlace: 'inside', opening, ending, avoidOpenings: [], avoidEndings: [], evidenceId: null };
       for (let n = 0; n < 10; n++) for (const variant of ['A', 'B'] as const) {
-        const text = textFor({ format, opening, ending }, n, variant);
+        const text = textFor({ format, hook: brief.hook, opening, ending }, n, variant);
         expect(variantErrors(text, brief, defaults, []), `${format}/${opening}/${ending}/${n}/${variant}`).toEqual([]);
         expect(openingOf(text)).toBe(opening);
         expect(endingOf(text)).toBe(ending);
@@ -244,10 +247,20 @@ describe('writeBriefs', () => {
     expect(input(gen.mock.calls[0]).evidence).toBeNull();
   });
 
-  it('drops a post that repeats another post of the same day', async () => {
+  it('replaces a post that repeats another post of the same day with its second variant', async () => {
     const [b0, b1] = buildBriefs({ day, formats: ['dilemma', 'dilemma'], usage: [] });
-    const twin: Brief = { ...b1, opening: b0.opening, ending: b0.ending, avoidOpenings: [], avoidEndings: [] };
+    const twin: Brief = { ...b1, hook: b0.hook, opening: b0.opening, ending: b0.ending, avoidOpenings: [], avoidEndings: [] };
     mockGenerate({ writer: inp => defaultWriter(inp, 0) });
+    const result = await writeBriefs([b0, twin], context());
+    expect(result.posts).toHaveLength(2);
+    expect(result.posts[1].text).toBe(textFor(briefSpec(writerInput(twin, context())), 0, 'B'));
+    expect(result.posts[1].alternative).toBe(result.posts[0].text);
+  });
+
+  it('drops a post when both of its variants repeat another post of the same day', async () => {
+    const [b0, b1] = buildBriefs({ day, formats: ['dilemma', 'dilemma'], usage: [] });
+    const twin: Brief = { ...b1, hook: b0.hook, opening: b0.opening, ending: b0.ending, avoidOpenings: [], avoidEndings: [] };
+    mockGenerate({ writer: inp => { const text = textFor(briefSpec(inp), 0, 'A'); return { variants: [{ text }, { text }], topic: 'Тема', reason: 'Причина' }; } });
     const result = await writeBriefs([b0, twin], context());
     expect(result.posts).toHaveLength(1);
     expect(result.failures.some(f => f.includes('повторяет другой пост этого дня'))).toBe(true);
@@ -262,12 +275,85 @@ describe('writeBriefs', () => {
     await writeBriefs(briefs, context({ history }));
     const inp = input(calls('post-writer')[0]);
     expect(Object.keys(inp)).toEqual(['brief', 'knowledge', 'voice', 'forbidden', 'preferences', 'evidence', 'sameThemeHistory', 'recentOpenings', 'examples']);
-    expect(inp.recentOpenings).toHaveLength(20);
+    expect(inp.recentOpenings).toHaveLength(30);
+    expect(inp.examples.length).toBeLessThanOrEqual(1);
     expect(inp.sameThemeHistory.length).toBeLessThanOrEqual(6);
     expect(inp.sameThemeHistory.length).toBeGreaterThan(0);
     const themed = new Set(history.filter(p => p.theme === briefs[0].theme).map(p => p.text));
     for (const text of inp.sameThemeHistory) expect(themed.has(text)).toBe(true);
-    expect(Object.keys(inp.brief)).toEqual(['format', 'formatRules', 'length', 'audience', 'theme', 'situation', 'angle', 'opening', 'ending', 'neverOpenWith', 'neverEndWith', 'invitationAllowed']);
+    expect(Object.keys(inp.brief)).toEqual(['format', 'formatRules', 'shape', 'length', 'audience', 'theme', 'situation', 'angle', 'opening', 'ending', 'neverOpenWith', 'neverEndWith', 'neverStartWith', 'neverStartLastSentenceWith', 'emoji', 'neverUseEmoji', 'invitationAllowed']);
+  });
+
+  it('lists how recent posts start, end and decorate', () => {
+    const history = [historyPost({ text: 'Учень прийшов без зошита 🙂\n\nЯк ви це робите?' })];
+    const brief = writerInput(defaultBriefs()[0], context({ history })).brief;
+    expect(brief.neverStartWith).toContain('учень прийшов');
+    expect(brief.neverStartLastSentenceWith).toContain('як ви');
+    expect(brief.neverUseEmoji).toContain('🙂');
+  });
+
+  it('rejects a variant that starts, ends or decorates like a recent post', () => {
+    const history = [historyPost({ text: 'Учень прийшов без зошита 🙂\n\nЯк ви це робите?' })];
+    const recent = recentSurface(history);
+    const text = 'Учень прийшов сьогодні без зошита і без ручки 🙂\n\nЯк ви це робите?';
+    const brief = defaultBriefs()[0];
+    const errors = variantErrors(text, brief, defaults, [], true, recent);
+    expect(errors).toContain('Начало «учень прийшов» уже было в недавних постах');
+    expect(errors).toContain('Последняя фраза снова начинается с «як ви»');
+    expect(errors).toContain('Эмодзи 🙂 уже были в недавних постах');
+    expect(variantErrors(text, { ...brief, hook: 'address' }, defaults, [], true, recent)).not.toContain('Начало «учень прийшов» уже было в недавних постах');
+  });
+
+  it('rejects a first sentence with more than two numbers', () => {
+    const text = 'У вівторок о 17:00 англійська для 5 учнів за 300 гривень. Решта дня минула тихо.';
+    expect(variantErrors(text, defaultBriefs()[0], defaults, [])).toContain('В первой фразе больше двух чисел');
+  });
+
+  it('takes the second variant when the first collides with another post of the batch', async () => {
+    const [b0, b1] = buildBriefs({ day, formats: ['dilemma', 'dilemma'], usage: [] });
+    const twin: Brief = { ...b1, hook: b0.hook, opening: b0.opening, ending: b0.ending, avoidOpenings: [], avoidEndings: [] };
+    let head = '', variantA = '', variantB = '';
+    mockGenerate({
+      writer: (inp, call) => {
+        const s = briefSpec(inp);
+        if (call === 0) {
+          const a = textFor(s, 0, 'A');
+          head = a.split(/\s+/).slice(0, 2).join(' ');
+          return { variants: [{ text: a }, { text: textFor(s, 0, 'B') }], topic: 'Тема', reason: 'Причина' };
+        }
+        variantA = textFor(s, 5, 'A').replace(/^\S+\s+\S+/, head);
+        variantB = textFor(s, 5, 'B');
+        return { variants: [{ text: variantA }, { text: variantB }], topic: 'Тема', reason: 'Причина' };
+      },
+    });
+    const result = await writeBriefs([b0, twin], context());
+    expect(result.posts).toHaveLength(2);
+    expect(result.posts[1].text).toBe(variantB);
+    expect(result.posts[1].alternative).toBe(variantA);
+    expect(Array.isArray(result.rejections)).toBe(true);
+  });
+
+  it('sends the hook and shape rules and a band inside the format limits', () => {
+    for (const brief of buildBriefs({ day, formats: orderFormats(formatMix(10), day), usage: [] })) {
+      const inp = writerInput(brief, context());
+      expect(inp.brief.shape).toBe(shapeOf(brief.format, brief.shape)!.rule);
+      expect(inp.brief.opening).toBe(brief.hook === 'address' ? pack().openingRules.address : HOOK_RULES[brief.hook]);
+      const limits = formatLimitsFor('threads', pack().formatLimits)[brief.format];
+      expect(inp.brief.length.min).toBeGreaterThanOrEqual(limits.min);
+      expect(inp.brief.length.max).toBeLessThanOrEqual(limits.max);
+    }
+  });
+
+  it('a founder note carries no situation and no invitation', () => {
+    const [brief] = buildBriefs({ day, formats: ['product'], usage: [], evidenceIds: ['e1'], founderEvidenceIds: ['e1'] });
+    const record: EvidenceRecord = { id: 'e1', title: 'Нотатка', text: 'Підтверджений матеріал', url: 'https://example.com/a', kind: 'founder', hypothesis: 'accounting', confirmed: true, permission: false };
+    const inp = writerInput(brief, context({ evidence: [record] }));
+    expect(shapeOf('product', brief.shape)?.founder).toBe(true);
+    expect(inp.brief.situation).toBe('');
+    expect(inp.brief.angle).toBe('');
+    expect(inp.brief.invitationAllowed).toBe(false);
+    const text = textFor({ format: 'product', hook: brief.hook, opening: brief.opening, ending: brief.ending }, 0, 'A').replace(/\n\n/, ' Спробуйте Mimiao 14 днів.\n\n');
+    expect(variantErrors(text, brief, defaults, [], true)).toContain('Заметка основателя пишется без призыва попробовать');
   });
 
   it('reports progress after every writer call', async () => {
@@ -314,13 +400,12 @@ describe('post writer data helpers', () => {
   it('loads history and confirmed sources', async () => {
     await loadWriterData();
     const mocked = vi.mocked(rows);
-    expect(mocked).toHaveBeenCalledTimes(3);
+    expect(mocked).toHaveBeenCalledTimes(2);
     const dialect = new PgDialect();
-    const first = dialect.sqlToQuery(mocked.mock.calls[0][0]).sql, second = dialect.sqlToQuery(mocked.mock.calls[1][0]).sql, third = dialect.sqlToQuery(mocked.mock.calls[2][0]).sql;
+    const first = dialect.sqlToQuery(mocked.mock.calls[0][0]).sql, second = dialect.sqlToQuery(mocked.mock.calls[1][0]).sql;
     expect(first).toContain('FROM posts');
     expect(first).toContain("interval '120 days'");
     expect(second).toContain('FROM growth_sources');
-    expect(third).toContain("m.checkpoint='current'");
   });
 
   it('limits direct invitations to two a week', () => {
@@ -331,7 +416,7 @@ describe('post writer data helpers', () => {
     expect(invitationAllowed([post(invite, '2026-11-19T10:00:00Z'), post(invite, '2026-11-15T10:00:00Z')], now)).toBe(false);
     expect(invitationAllowed([post(invite, '2026-11-19T10:00:00Z'), post(invite, '2026-11-10T10:00:00Z')], now)).toBe(true);
     const [product] = buildBriefs({ day: '2026-11-20', formats: ['product'], usage: [] });
-    const text = textFor({ format: 'product', opening: product.opening, ending: product.ending }, 0, 'A').replace(/\n\n/, ' Спробуйте Mimiao 14 днів.\n\n');
+    const text = textFor({ format: 'product', hook: product.hook, opening: product.opening, ending: product.ending }, 0, 'A').replace(/\n\n/, ' Спробуйте Mimiao 14 днів.\n\n');
     expect(variantErrors(text, product, defaults, [], true).join(' ')).not.toContain('лимит');
     expect(variantErrors(text, product, defaults, [], false).join(' ')).toContain('лимит прямых приглашений');
   });

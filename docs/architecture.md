@@ -47,10 +47,13 @@ Comparable24h cohorts require measured age24–28hours, API source and root post
 
 ## Post generation pipeline
 
-- Briefs are built by code, not by the model: each post gets the least recently used theme and angle from the theme matrix (64 themes x 4 angles in `server/domain/themes.ts`); legacy posts without stored metadata are recognised by `legacyThemeOf`.
-- Each brief also requests an opening and an ending, subject to daily caps, and a format taken from the daily mix (3 dilemma, 2 question, 2 story, 1 opinion, 1 useful, 1 product), ordered so that no two neighbouring posts share a format.
+- Briefs are built by code, not by the model: each post gets the least recently used theme and angle from the theme matrix (76 themes x 4 angles in `server/domain/themes.ts`); legacy posts without stored metadata are recognised by `legacyThemeOf`.
+- Each brief takes a format from the daily mix (2 dilemma, 2 question, 2 story, 2 opinion, 1 useful, 1 product), ordered so that no two neighbouring posts share a format.
+- Code also picks for each brief a hook (the rhetorical device of the first sentence), a shape (the skeleton of the post; four per format, plus founder notes for a product brief whose evidence record is of kind founder), a soft length band and the place of the emoji (`server/domain/devices.ts`). The rotation is a pure function of the day and the ordinal of the post within its format, so it needs no stored state. An address to the audience opens at most one post a day.
+- The measured format adjustment and measured example posts are switched off while the metrics job is unscheduled: the writer gets the pack sequence and one rotated seed example.
 - One writer call per brief (`post-writer`, `deepseek-v4-pro`, reasoning on) returns two variants. One fallback call without reasoning is made when the reply is not valid JSON or is rejected with HTTP 400.
 - Deterministic checks drop invalid variants: length per format, dashes, emoji, forbidden phrases, banned opening or ending, Mimiao/CRM mentions outside the product format, and similarity to history.
+- Surface memory (`server/domain/sameness.ts`) is read from the texts of earlier posts: a variant is dropped when its first two words match one of the last 30 posts, when its last sentence starts like one of the last 10, when it reuses an emoji of the last 10, or when its first sentence holds more than two numbers. The same lists go to the writer in the brief. Inside one batch a colliding post is swapped for its second variant, never dropped.
 - One editor call per batch (`post-review`, settings model) picks the better variant of each brief and blocks retellings, invented claims, statistics, identifiable people and banned topics.
 - A failed or weak brief gets one retry with another angle. The better variant becomes the post text and the other the alternative.
 - Briefs run with concurrency 3. A provider breaker stops new writer calls after three failures.

@@ -41,8 +41,13 @@ describe('theme matrix', () => {
     for (const list of Object.values(SEED_EXAMPLES)) for (const example of list) {
       if (example.theme !== null) expect(themeByKey(example.theme), example.theme).toBeDefined();
     }
-    const own = SEED_EXAMPLES.dilemma.find(e => e.theme === 'rescheduling');
-    expect(own).toBeDefined();
-    expect(examplesFor('dilemma', 'rescheduling')).not.toContain(own!.text);
+    const own = SEED_EXAMPLES.dilemma.find(e => e.theme === 'lateness'); expect(own).toBeDefined(); expect(examplesFor('dilemma', 'lateness')).not.toContain(own!.text);
+  });
+
+  it('has the themes outside money and conflict', () => {
+    for (const key of ['first-five-minutes', 'explaining-again', 'silent-student', 'lesson-notes', 'back-to-back', 'small-wins', 'tools-that-stuck', 'time-off', 'lesson-space', 'student-feedback', 'new-teacher-first-week', 'owner-still-teaches']) {
+      expect(themeByKey(key), key).toBeDefined();
+      expect(themeByKey(key)!.angles, key).toHaveLength(4);
+    }
   });
 });

@@ -4,6 +4,7 @@ import { buildBriefs, withNextAngle, type Brief, type ThemeUse } from '../server
 import { orderFormats } from '../server/domain/post-formats';
 import { THEMES, themeByKey } from '../server/domain/themes';
 import { formatMix } from '../shared/formats';
+import { HOOKS_BY_FORMAT, HOOK_SURFACE, shapeOf } from '../server/domain/devices';
 
 const day = '2026-11-20';
 
@@ -58,11 +59,19 @@ describe('buildBriefs', () => {
       const openings = briefs.map(b => b.opening), endings = briefs.map(b => b.ending);
       expect(count(openings, 'retold')).toBe(0);
       expect(count(endings, 'agree')).toBeLessThanOrEqual(1);
-      expect(count(endings, 'binary')).toBeLessThanOrEqual(4);
-      for (const o of new Set(openings)) expect(count(openings, o)).toBeLessThanOrEqual(4);
+      expect(count(endings, 'binary')).toBeLessThanOrEqual(2);
+      expect(count(openings, 'address')).toBeLessThanOrEqual(1);
+      expect(count(endings, 'binary')).toBeLessThanOrEqual(2);
+      expect(new Set(briefs.map(b => b.hook)).size).toBeGreaterThanOrEqual(6);
       briefs.forEach((b, j) => {
+        expect(b.opening).toBe(HOOK_SURFACE[b.hook]);
+        expect(HOOKS_BY_FORMAT[b.format]).toContain(b.hook);
+        expect(shapeOf(b.format, b.shape)).toBeDefined();
+        expect(shapeOf(b.format, b.shape)!.endings).toContain(b.ending);
         expect(b.avoidOpenings).toContain('retold');
-        if (j > 0) expect(b.opening).not.toBe(briefs[j - 1].opening);
+        if (b.hook !== 'address') expect(b.avoidOpenings).toContain('address');
+        if (b.hook !== 'question') expect(b.avoidOpenings).toContain('question');
+        if (j > 0) expect(b.hook).not.toBe(briefs[j - 1].hook);
         expect(b.avoidOpenings).not.toContain(b.opening);
         expect(b.avoidEndings).not.toContain(b.ending);
         usage.push({ theme: b.theme, angle: b.angle, at: `${date}T12:00:00Z` });
@@ -72,6 +81,48 @@ describe('buildBriefs', () => {
     for (const [theme, days] of themeDays) {
       for (let k = 1; k < days.length; k++) expect(days[k] - days[k - 1], theme).toBeGreaterThanOrEqual(5);
     }
+  });
+
+  it('rotates shapes from day to day', () => {
+    const usage: ThemeUse[] = [];
+    const perDay: Map<string, Set<string>>[] = [];
+    for (let i = 0; i < 30; i++) {
+      const date = DateTime.fromISO('2026-11-20').plus({ days: i }).toISODate()!;
+      const briefs = buildBriefs({ day: date, formats: orderFormats(formatMix(10), date), usage });
+      const used = new Map<string, Set<string>>();
+      for (const b of briefs) {
+        used.set(b.format, (used.get(b.format) ?? new Set<string>()).add(b.shape));
+        usage.push({ theme: b.theme, angle: b.angle, at: `${date}T12:00:00Z` });
+      }
+      perDay.push(used);
+    }
+    for (let i = 0; i + 1 < perDay.length; i++) {
+      for (const format of ['dilemma', 'question', 'story', 'opinion', 'useful']) {
+        const today = perDay[i].get(format) ?? new Set<string>(), next = perDay[i + 1].get(format) ?? new Set<string>();
+        expect([...today].filter(key => next.has(key)), `${format} day ${i}`).toEqual([]);
+      }
+    }
+  });
+
+  it('mixes length bands and emoji places within a day', () => {
+    const briefs = buildBriefs({ day, formats: orderFormats(formatMix(10), day), usage: [] });
+    const bands = briefs.map(b => b.band);
+    expect(new Set(bands)).toEqual(new Set(['short', 'medium', 'long']));
+    expect(new Set(briefs.map(b => b.emojiPlace))).toEqual(new Set(['inside', 'end']));
+    for (const band of new Set(bands)) expect(bands.filter(b => b === band).length).toBeLessThanOrEqual(4);
+  });
+
+  it('gives a founder shape only to a product brief with founder evidence', () => {
+    const briefs = buildBriefs({ day, formats: ['product', 'product'], usage: [], evidenceIds: ['e1', 'e2'], founderEvidenceIds: ['e2'] });
+    expect(shapeOf('product', briefs[0].shape)?.founder).toBeFalsy();
+    expect(shapeOf('product', briefs[1].shape)?.founder).toBe(true);
+  });
+
+  it('continues the rotation after posts already on the day', () => {
+    const [a, b] = buildBriefs({ day, formats: ['dilemma', 'dilemma'], usage: [] });
+    expect(a.shape).not.toBe(b.shape);
+    const next = buildBriefs({ day, formats: ['dilemma'], usage: [], dayPosts: [{ text: 'Учень прийшов без зошита.', format: 'dilemma' }] })[0];
+    expect(next.shape).toBe(b.shape);
   });
 
   it('counts posts already on the day', () => {
@@ -100,6 +151,8 @@ describe('withNextAngle', () => {
     expect(other.theme).not.toBe(b.theme);
     expect(themeByKey(other.theme)!.formats).toContain('story');
     expect(other.opening).toBe(b.opening);
+    expect(other.hook).toBe(b.hook);
+    expect(other.shape).toBe(b.shape);
     expect(other.ending).toBe(b.ending);
     expect(other.index).toBe(b.index);
     expect(other.evidenceId).toBe(b.evidenceId);

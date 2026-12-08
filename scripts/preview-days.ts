@@ -34,6 +34,7 @@ const { openingOf, endingOf } = await import('../server/domain/patterns.js');
 const { themeByKey } = await import('../server/domain/themes.js');
 const { loadWriterData, themeUsage, dayPostsFor, writeBriefs, REVIEW_INSTRUCTION } = await import('../server/services/post-writer.js');
 const { generate } = await import('../server/providers/deepseek.js');
+const { scorecard } = await import('../server/domain/sameness.js');
 
 interface Seed { posts: { hoursAgo: number; text: string; format?: string }[]; duplicates?: string[] }
 const seed: Seed = JSON.parse(await readFile(seedPath, 'utf8'));
@@ -49,6 +50,11 @@ for (const post of seed.posts) {
 }
 
 const out: string[] = [`# Preview of the brief pipeline`, '', `Generated ${new Date().toISOString()} on database studio_preview. Nothing was published.`, ''];
+const card = (title: string, texts: readonly string[]) => {
+  const c = scorecard(texts, { openingOf, endingOf });
+  out.push(`### Scorecard: ${title}`, '', '| Posts | Address share | Repeated first words | Repeated ending starts | Repeated emoji | Binary endings | Under 180 chars | Trailing emoji share | Stacked numbers | Median length |', '|---|---|---|---|---|---|---|---|---|---|',
+    `| ${c.posts} | ${c.addressShare} | ${c.repeatedFirstWords} | ${c.repeatedEndingStarts} | ${c.repeatedEmoji} | ${c.binaryEndings} | ${c.shortPosts} | ${c.trailingEmojiShare} | ${c.stackedNumbers} | ${c.medianLength} |`, '');
+};
 
 // 1. Does the editor block retellings of a scenario that is already in history?
 if (seed.duplicates && seed.duplicates.length > 1) {
@@ -69,10 +75,12 @@ if (seed.duplicates && seed.duplicates.length > 1) {
 // 2. Three days of posts; each day sees the previous days as history.
 const first = DateTime.now().setZone('Europe/Kyiv').plus({ days: 1 }).startOf('day');
 const seenThemes = new Map<string, string>();
+if (seed.posts.length) card('seed history', [...seed.posts].sort((a, b) => b.hoursAgo - a.hoursAgo).map(post => post.text));
+const generated: string[] = [];
 for (let d = 0; d < 3; d++) {
   const date = first.plus({ days: d }), day = date.toISODate()!;
   const { history, evidence, examples } = await loadWriterData();
-  const briefs = buildBriefs({ day, formats: orderFormats(formatMix(10), day), usage: themeUsage(history), dayPosts: dayPostsFor(history, day), evidenceIds: evidence.map(e => e.id) });
+  const briefs = buildBriefs({ day, formats: orderFormats(formatMix(10), day), usage: themeUsage(history), dayPosts: dayPostsFor(history, day), evidenceIds: evidence.map(e => e.id), founderEvidenceIds: evidence.filter(e => e.kind === 'founder').map(e => e.id) });
   const started = Date.now();
   const result = await writeBriefs(briefs, { day, settings, history, evidence, examples, deadline: Date.now() + 15 * 60_000 });
   out.push(`## ${day}`, '', `${result.posts.length} of ${briefs.length} posts in ${Math.round((Date.now() - started) / 1000)} s.`, '');
@@ -86,12 +94,17 @@ for (let d = 0; d < 3; d++) {
     seenThemes.set(post.brief.theme, day);
     const theme = themeByKey(post.brief.theme);
     out.push(`### ${post.brief.index + 1}. ${FORMAT_LABELS[post.brief.format]} · ${theme?.label ?? post.brief.theme}${repeat ? ` · REPEATS THEME FROM ${repeat}` : ''}`, '',
-      `Angle: ${theme?.angles.find(a => a.key === post.brief.angle)?.seed ?? post.brief.angle}. Opening asked ${post.brief.opening}, got ${opening}; ending asked ${post.brief.ending}, got ${ending}.`, '',
+      `Angle: ${theme?.angles.find(a => a.key === post.brief.angle)?.seed ?? post.brief.angle}. Hook ${post.brief.hook} (got ${opening}), shape ${post.brief.shape}, band ${post.brief.band}, emoji ${post.brief.emojiPlace}, ${[...post.text].length} characters; ending asked ${post.brief.ending}, got ${ending}.`, '',
       '```', post.text, '```', '', post.alternative ? `Alternative:\n\n\`\`\`\n${post.alternative}\n\`\`\`\n` : 'No usable alternative.', '', `Reason: ${post.reason}`, '');
   }
   out.push(`Openings: ${[...openings].map(([k, v]) => `${k} ${v}`).join(', ')}. Endings: ${[...endings].map(([k, v]) => `${k} ${v}`).join(', ')}.`, '');
+  generated.push(...result.posts.map(post => post.text));
+  card(day, result.posts.map(post => post.text));
+  out.push(`Hooks: ${result.posts.map(post => post.brief.hook).join(', ')}. Shapes: ${result.posts.map(post => `${post.brief.format}/${post.brief.shape}`).join(', ')}.`, '');
+  if (result.rejections.length) out.push(`Rejected variants (${result.rejections.length}):`, '', ...result.rejections.map(r => `- ${r}`), '');
   if (result.failures.length) out.push('Failures:', '', ...result.failures.map(f => `- ${f}`), '');
 }
+card('all generated days', generated);
 
 // 3. What the calls cost in tokens and whether reasoning mode worked.
 const usage = await rows<{ kind: string; model: string; calls: number; input: number; output: number; fallback: number; invalid: number }>(sql`SELECT kind,model,count(*)::int AS calls,sum(input_tokens)::bigint AS input,sum(output_tokens)::bigint AS output,

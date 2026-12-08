@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PRIMARY, runWithAccount } from '../server/account';
-import { pack } from '../server/packs/index';
+import { pack, packFor } from '../server/packs/index';
 import { WRITER_INSTRUCTION, REVIEW_INSTRUCTION } from '../server/services/post-writer';
 import { LAYOUT_INSTRUCTION } from '../server/services/post-layout';
 import { THREAD_REPLY_INSTRUCTION } from '../server/services/discussions';
@@ -31,5 +31,14 @@ describe('content packs', () => {
     const s = initialSettings({ ...PRIMARY, key: 'zibao-threads', pack: 'mimiao-uk', schema: 'acct_zibao_threads', lockSlot: 2 });
     expect(s.paused).toBe(true);
     expect(s.knowledge).toBe(defaults.knowledge);
+  });
+  it.each(['mimiao-uk', 'mimiao-en', 'zibao-en', 'zibao-uk'])('%s prompts name the brief shape and keep the review rules', key => {
+    const p = packFor(key);
+    const writer = p.instructions.writer('acct', 'threads');
+    expect(writer).toContain('brief.shape');
+    expect(writer).toContain('brief.neverStartWith');
+    expect(writer).not.toContain('Make the situation concrete');
+    expect(p.instructions.review('threads')).toContain('Practical advice in a useful post is not weak');
+    for (const hint of Object.values(p.audienceHints)) expect(hint).not.toContain('обращение');
   });
 });

@@ -53,7 +53,7 @@ export async function prepareDay(day=tomorrow(),options:{regenerate?:boolean;man
   await assertDayResolved(rows,day);
   const {history,evidence,examples}=await loadWriterData();
   const sequence=await formatSequence();
-  const briefs=buildBriefs({day,formats:orderFormats(formatMix(count,sequence),day),usage:themeUsage(history),dayPosts:dayPostsFor(history,day,replacedIds),evidenceIds:evidence.map(e=>e.id)});
+  const briefs=buildBriefs({day,formats:orderFormats(formatMix(count,sequence),day),usage:themeUsage(history),dayPosts:dayPostsFor(history,day,replacedIds),evidenceIds:evidence.map(e=>e.id),founderEvidenceIds:evidence.filter(e=>e.kind==='founder').map(e=>e.id)});
   const touch=async()=>{await rows(sql`UPDATE daily_plans SET updated_at=now() WHERE day=${day}::date AND status='generating' AND attempts=${attempts}`);};
   const result=await writeBriefs(briefs,{day,settings:s,history,evidence,examples,deadline:Date.now()+PREPARE_DEADLINE_MS,onProgress:touch});
   const approved=result.posts,partial=approved.length<count,failure=result.failures.join('; ').slice(0,3500);
