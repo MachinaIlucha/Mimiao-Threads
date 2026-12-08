@@ -41,6 +41,10 @@ async function waitForXPublication(page: Page, text: string, baseline: string[],
 async function sendButtonReady(button: { count(): Promise<number>; isEnabled(): Promise<boolean>; getAttribute(name: string): Promise<string | null> }) {
  return await button.count() === 1 && await button.isEnabled() && await button.getAttribute('aria-disabled') !== 'true';
 }
+/** On a loaded server the compose dialog shows about 20 s before its editor (seen 2026-12-08). */
+async function waitForXEditor(editor: { first(): { waitFor(options: { timeout: number }): Promise<void> } }) {
+ await editor.first().waitFor({ timeout: 60000 });
+}
 export async function publishOnX(post: Post, beforeSend: (baseline: string[], sentAt: string) => Promise<void>): Promise<BrowserPostEvidence & { topic?: string | null }> {
  const files = await attachments(post.media_ids);
  const fresh = !(await one(sql`SELECT 1 AS found FROM posts WHERE status='published' AND root_id IS NULL LIMIT 1`));
@@ -54,6 +58,7 @@ export async function publishOnX(post: Post, beforeSend: (baseline: string[], se
   const dialog = page.locator(COMPOSER_DIALOG);
   await dialog.waitFor();
   const editor = dialog.locator('[data-testid="tweetTextarea_0"]');
+  await waitForXEditor(editor);
   if (await editor.count() !== 1) throw new AppError(409, 'В окне нового поста X несколько полей. Нужна ручная проверка.');
   await editor.fill(post.text);
   if (files.length) {
@@ -109,6 +114,7 @@ export async function xComposerDryRun(text = pack().samples.composer): Promise<{
    await dialog.waitFor();
    opened = true;
    const editor = dialog.locator('[data-testid="tweetTextarea_0"]');
+   await waitForXEditor(editor);
    if (await editor.count() !== 1) throw new AppError(409, 'В окне нового поста X несколько полей. Нужна ручная проверка.');
    await editor.fill(text);
    const typed = await editor.innerText();
