@@ -24,11 +24,12 @@ export const HOOK_RULES: Readonly<Record<Exclude<Hook, 'address'>, string>> = {
   observation: 'Open with a small specific detail that people usually overlook, stated as a plain observation.',
 };
 
+/** The admission hook is first person, and the author neither teaches nor runs a school, so only a product note may use it. */
 export const HOOKS_BY_FORMAT: Readonly<Record<Format, readonly Hook[]>> = {
   dilemma: ['scene', 'number', 'quote', 'recognition', 'address'],
-  question: ['question', 'recognition', 'admission', 'observation', 'address'],
+  question: ['question', 'recognition', 'scene', 'observation', 'address'],
   story: ['quote', 'scene', 'number', 'contrast'],
-  opinion: ['contrarian', 'admission', 'observation', 'contrast', 'address'],
+  opinion: ['contrarian', 'recognition', 'observation', 'contrast', 'address'],
   useful: ['recognition', 'number', 'contrast', 'scene', 'question'],
   product: ['scene', 'question', 'contrast', 'admission', 'observation'],
 };
