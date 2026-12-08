@@ -24,14 +24,14 @@ export const HOOK_RULES: Readonly<Record<Exclude<Hook, 'address'>, string>> = {
   observation: 'Open with a small specific detail that people usually overlook, stated as a plain observation.',
 };
 
-/** The admission hook is first person, and the author neither teaches nor runs a school, so only a product note may use it. */
+/** No format uses the admission hook for now: it is first person, the author neither teaches nor runs a school, and in product notes it made the writer invent a past belief. Founder notes get their first person from their shape. */
 export const HOOKS_BY_FORMAT: Readonly<Record<Format, readonly Hook[]>> = {
   dilemma: ['scene', 'number', 'quote', 'recognition', 'address'],
   question: ['question', 'recognition', 'scene', 'observation', 'address'],
   story: ['quote', 'scene', 'number', 'contrast'],
   opinion: ['contrarian', 'recognition', 'observation', 'contrast', 'address'],
   useful: ['recognition', 'number', 'contrast', 'scene', 'question'],
-  product: ['scene', 'question', 'contrast', 'admission', 'observation'],
+  product: ['scene', 'question', 'contrast', 'recognition', 'observation'],
 };
 
 /** Skeleton of a post. `endings` are the only endings a brief with this shape may request. Founder shapes are used only for a product brief whose evidence record is of kind founder. */
