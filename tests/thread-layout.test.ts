@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {autoParagraphs,countEmojis,decorFree,postLayoutErrors,threadLayoutErrors,threadBatchLayoutErrors} from '../server/domain/thread-layout';
+import {autoParagraphs,countEmojis,decorFree,postLayoutErrors,threadLayoutErrors,threadBatchLayoutErrors, tidyEmoji } from '../server/domain/thread-layout';
 it('allows one complete paragraph and variable paragraph counts',()=>{
  expect(threadLayoutErrors('ї'.repeat(400))).toEqual([]);
  expect(threadLayoutErrors(Array(6).fill('Коротка думка.').join('\n\n'))).toEqual([]);
@@ -53,4 +53,17 @@ describe('autoParagraphs',()=>{
 describe('decorFree',()=>{
  it('ignores emoji and layout',()=>expect(decorFree('Учень переніс урок 😅\n\nЩо робите? 👩🏽‍🏫')).toBe(decorFree('Учень переніс урок Що робите?')));
  it('notices a changed word',()=>expect(decorFree('Учень переніс урок 😅')).not.toBe(decorFree('Учень скасував урок')));
+});
+
+describe('tidyEmoji', () => {
+  it('moves an emoji behind the sentence mark and separates it from the word', () => {
+    expect(tidyEmoji('Що ви встигаєте між дзвінками ☕?')).toBe('Що ви встигаєте між дзвінками? ☕');
+    expect(tidyEmoji('Важливіший за план 😀.\n\nНе згодні?')).toBe('Важливіший за план. 😀\n\nНе згодні?');
+    expect(tidyEmoji('наприкінці тижня.🗒️')).toBe('наприкінці тижня. 🗒️');
+    expect(tidyEmoji('Де ваша межа?☀️')).toBe('Де ваша межа? ☀️');
+    expect(tidyEmoji('наступний крок 📝. Пишіть коротко.')).toBe('наступний крок. 📝 Пишіть коротко.');
+  });
+  it('leaves well placed emoji and plain text alone', () => {
+    for (const text of ['Згодні? 🙂', 'Текст 🗂️ і далі.', 'Без емодзі, просто текст.', 'Родина 👨‍👩‍👧 поруч.', 'слово 😀, далі текст']) expect(tidyEmoji(text)).toBe(text);
+  });
 });

@@ -24,6 +24,18 @@ export function threadLayoutErrors(text: string): string[] {
   return errors;
 }
 
+/** One or more emoji in a row, with variation selectors and joiners. */
+const EMOJI_RUN = String.raw`(?:\p{Extended_Pictographic}(?:\u{FE0F}|\u{200D}\p{Extended_Pictographic})*)+`;
+const EMOJI_BEFORE_MARK = new RegExp(String.raw`[ \t]*(${EMOJI_RUN})[ \t]*([.!?…]+)`, 'gu');
+const EMOJI_GLUED = new RegExp(String.raw`([^\s\p{Extended_Pictographic}\u{FE0F}\u{200D}])(${EMOJI_RUN})`, 'gu');
+/**
+ * Mechanical emoji placement, applied to writer output before validation: an emoji that stands before the sentence mark
+ * moves behind it («крок ☕?» becomes «крок? ☕») and an emoji glued to a word gets a space. Words never change.
+ */
+export function tidyEmoji(text: string): string {
+  return text.replace(EMOJI_BEFORE_MARK, '$2 $1').replace(EMOJI_GLUED, '$1 $2');
+}
+
 const codepoints = (text: string) => Array.from(text).length;
 const sentenceSegmenter = new Intl.Segmenter('uk', { granularity: 'sentence' });
 const PARAGRAPH_FROM = 160, PARAGRAPH_MAX = 220, PARAGRAPHS_MAX = 4;

@@ -17,7 +17,7 @@ export const HOOK_RULES: Readonly<Record<Exclude<Hook, 'address'>, string>> = {
   quote: 'Open with one line of direct speech in quotation marks: the exact words someone says or writes. The next sentence shows who says it and when.',
   number: 'Open with one concrete number that carries the point: a sum, a count, a time or a date. It is the only number in the first sentence.',
   contrarian: 'Open with a short claim that goes against what many readers believe, stated plainly and without hedging. The rest of the post backs it with one concrete reason.',
-  admission: 'Open in the first person with something the author used to believe, got wrong or kept putting off. It must fit the author described in the instructions: no invented biography, customers or results.',
+  admission: 'Open in the first person with something the author used to believe, got wrong or kept putting off. It must fit the author described in the instructions, who does not teach and does not study: never own lessons, students, homework or exams, and no invented biography, customers or results.',
   recognition: 'Open with a moment the reader recognises from their own week, told from the inside in a few words, so that the reader thinks: that is me. No address to the audience and no question.',
   contrast: 'Open with a short contrast in one sentence: before and after, or what was expected and what happened.',
   question: 'Open with one short pointed question that has a specific answer from experience. Not a yes or no survey and no address to the audience.',
@@ -38,22 +38,22 @@ export interface Shape { key: string; rule: string; endings: readonly Ending[]; 
 
 export const SHAPES_BY_FORMAT: Readonly<Record<Format, readonly Shape[]>> = {
   dilemma: [
-    { key: 'either-or', endings: ['binary'], rule: 'One everyday situation in one or two sentences, then one question with two defensible answers. No hint which answer is right.' },
+    { key: 'either-or', endings: ['binary'], rule: 'One everyday situation in one or two sentences, then one question that names both options and has two defensible answers. No hint which answer is right.' },
     { key: 'where-is-the-line', endings: ['question'], rule: 'One situation that grows a little each time: once, then again, then a third time. Ask where the reader draws the line. An open question, not a choice between two options.' },
     { key: 'in-their-place', endings: ['question'], rule: 'Show a person at the moment of decision and what pulls them each way. Ask what the reader would do in that place. An open question, not a choice between two options.' },
     { key: 'what-changes-it', endings: ['question'], rule: 'Give the situation and the answer most people reach for first. Ask what would make the reader decide the other way.' },
   ],
   question: [
     { key: 'habit-or-tool', endings: ['question'], rule: 'Ask how readers really do one specific thing: a tool, a habit or a rule. Add one short sentence on why the author is curious.' },
-    { key: 'looking-back', endings: ['question'], rule: 'Ask what the reader knows now that they did not know when they started, about the one narrow thing named in the situation.' },
+    { key: 'looking-back', endings: ['question'], rule: 'Ask what the reader would tell themselves at the very start about the one narrow thing named in the situation. Word it the way people talk, not like a survey item.' },
     { key: 'one-line-answer', endings: ['question'], rule: 'Ask a question the reader can answer in a few words: a number, the name of a tool or a single rule. Nothing comes after the question.' },
     { key: 'last-time', endings: ['question'], rule: 'Ask about the last time the situation happened to the reader and what they did. Concrete and about the past, not a general view.' },
   ],
   story: [
-    { key: 'scene-and-turn', endings: ['statement', 'question'], rule: 'A short scene shown directly: what happens, then one turn the reader does not expect. No narrator and no lesson.' },
-    { key: 'two-lines', endings: ['statement', 'question'], rule: 'A dialogue of two short lines of direct speech in quotation marks with at most one sentence of setting. The second line carries the point.' },
-    { key: 'before-after', endings: ['statement'], rule: 'The same person or habit at two moments in time. Show the difference through one detail and do not explain it.' },
-    { key: 'one-message', endings: ['question', 'binary', 'statement'], rule: 'Built around one message someone sends: quote it, then show what the person who received it does next.' },
+    { key: 'scene-and-turn', endings: ['statement', 'question'], rule: 'A short scene shown directly: what happens, then one turn the reader does not expect. No narrator and no lesson. When the ending is a statement, stop on the last beat of the scene: an action, a line of speech or an image, never a conclusion.' },
+    { key: 'two-lines', endings: ['statement', 'question'], rule: 'A dialogue of two short lines of direct speech in quotation marks with at most one sentence of setting. The second line carries the point. When the ending is a statement, stop on the last beat of the scene: an action, a line of speech or an image, never a conclusion.' },
+    { key: 'before-after', endings: ['statement'], rule: 'The same person or habit at two moments in time. Show the difference through one detail and do not explain it. Stop on that detail, never on a conclusion.' },
+    { key: 'one-message', endings: ['question', 'binary', 'statement'], rule: 'Built around one message someone sends: quote it, then show what the person who received it does next. When the ending is a statement, stop on the last beat of the scene: an action, a line of speech or an image, never a conclusion.' },
   ],
   opinion: [
     { key: 'claim-and-reason', endings: ['agree', 'statement', 'question'], rule: 'One arguable claim and one concrete reason for it, in two or three sentences.' },
@@ -72,9 +72,9 @@ export const SHAPES_BY_FORMAT: Readonly<Record<Format, readonly Shape[]>> = {
     { key: 'why-we-built', endings: ['statement', 'question'], rule: 'Why the team built one confirmed feature: the situation that prompted it, told by the founder in the first person.' },
     { key: 'small-thing', endings: ['statement', 'question'], rule: 'One small confirmed detail of the product that is easy to miss, and what it saves in an ordinary week.' },
     { key: 'question-then-answer', endings: ['statement'], rule: 'Start from a question a reader really asks, then answer it with one confirmed feature.' },
-    { key: 'build-note', founder: true, endings: ['statement', 'question'], rule: 'A founder note from the workbench: what the founder did or decided, taken only from the evidence record, told in the first person in plain words. No invitation to try.' },
-    { key: 'was-wrong', founder: true, endings: ['statement', 'question'], rule: 'A founder note: something the founder believed and changed his mind about, taken only from the evidence record. First person. No invitation to try.' },
-    { key: 'noticed', founder: true, endings: ['question', 'statement'], rule: 'A founder note: something the founder noticed while building the product, taken only from the evidence record, and what he makes of it. First person. No invitation to try.' },
+    { key: 'build-note', founder: true, endings: ['statement', 'question'], rule: 'A founder note from the workbench: what the founder did or decided, taken only from the evidence record, told in the first person in plain words. Add no product detail, field name, screen or reason that the record does not give. No invitation to try.' },
+    { key: 'was-wrong', founder: true, endings: ['statement', 'question'], rule: 'A founder note: something the founder believed and changed his mind about, taken only from the evidence record. First person. Add no product detail, field name, screen or reason that the record does not give. No invitation to try.' },
+    { key: 'noticed', founder: true, endings: ['question', 'statement'], rule: 'A founder note: something the founder noticed while building the product, taken only from the evidence record, and what he makes of it. First person. Add no product detail, field name, screen or reason that the record does not give. No invitation to try.' },
   ],
 };
 

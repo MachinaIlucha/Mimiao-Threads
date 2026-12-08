@@ -9,7 +9,7 @@ import { withNextAngle, type Brief, type ThemeUse } from '../domain/briefs.js';
 import { firstSentence } from '../domain/patterns.js';
 import { firstWords, endingStart, emojisOf, numericTokens } from '../domain/sameness.js';
 import { checkText, similarity } from '../domain/editorial.js';
-import { autoParagraphs, postLayoutErrors } from '../domain/thread-layout.js';
+import { autoParagraphs, postLayoutErrors, tidyEmoji } from '../domain/thread-layout.js';
 import { pack } from '../packs/index.js';
 import { currentAccount } from '../account.js';
 import { formatLimitsFor, postLength } from '../../shared/text-length.js';
@@ -218,7 +218,7 @@ export async function writeBriefs(briefs: readonly Brief[], ctx: WriterContext):
       providerFailures = 0;
       const valid: Variant[] = [], problems: string[] = [];
       out.variants.forEach((variant, i) => {
-        const text = autoParagraphs(variant.text), id: 'A' | 'B' = i === 0 ? 'A' : 'B';
+        const text = autoParagraphs(tidyEmoji(variant.text)), id: 'A' | 'B' = i === 0 ? 'A' : 'B';
         const errors = variantErrors(text, brief, ctx.settings, historyTexts, invitation, surface);
         if (errors.length) { problems.push(`${id}: ${errors.join('; ')}`); rejections.push(`${label(brief)} ${id}: ${errors.join('; ')}`); } else valid.push({ id, text });
       });
