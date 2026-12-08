@@ -53,6 +53,8 @@ X_SPLIT = re.compile(f"({SUPPLEMENTARY}|{CJK_RUN.pattern})")
 # 2 GB server a 173-character run took over 15 s (2026-12-07), so typing gets 60 s;
 # the command as a whole is still capped at 90 s.
 TYPING_TIMEOUT_MS = 60000
+# Typed in front of text that X must insert at the start of a paragraph, then deleted.
+X_PLACEHOLDER = "x"
 lock = asyncio.Lock()
 profiles: dict[str, str] = {}  # Studio profile key -> CPM profile id
 pages: dict[str, object] = {}  # Studio profile key -> the one page Studio drives in it
@@ -228,8 +230,23 @@ async def execute(page, command):
                 continue
             supplementary = len(chunk) == 1 and ord(chunk) > 0xffff
             inserted = on_x and (supplementary or CJK_RUN.fullmatch(chunk) is not None)
+            # Caret positions the chunk takes: one per emoji, one per Chinese character.
+            steps = 1 if supplementary else len(chunk)
             if inserted:
+                # At the start of a paragraph the X editor breaks on inserted text: a Chinese
+                # run doubles, or later keys land in the wrong places and erasing stops working
+                # (seen 2026-12-08). Mid-line insertion works, so such a chunk goes in after a
+                # typed placeholder, which the arrow keys and Backspace then remove.
+                leading = expected == "" or expected.endswith("\n")
+                if leading:
+                    await target.press_sequentially(X_PLACEHOLDER, timeout=TYPING_TIMEOUT_MS)
                 await page.evaluate("text => document.execCommand('insertText', false, text)", chunk)
+                if leading:
+                    for _ in range(steps):
+                        await target.press("ArrowLeft")
+                    await target.press("Backspace")
+                    for _ in range(steps):
+                        await target.press("ArrowRight")
             else:
                 await target.press_sequentially(chunk, timeout=TYPING_TIMEOUT_MS)
             expected += chunk
@@ -238,7 +255,7 @@ async def execute(page, command):
                 if actual == editor_text(expected + chunk):
                     # A proven extra copy: Gecko can type an emoji twice, and the X editor
                     # inserts a Chinese run twice at the start of a paragraph (seen 2026-12-07).
-                    for _ in range(1 if supplementary else len(chunk)):
+                    for _ in range(steps):
                         await target.press("Backspace")
                     actual = editor_text(await target.inner_text())
                 if actual != editor_text(expected):

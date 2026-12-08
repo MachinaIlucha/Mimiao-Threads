@@ -73,28 +73,39 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_fill_inserts_hanzi_as_text_on_x_only(self):
         hanzi = chr(0x4EBA) + chr(0x53E3)
-        text = "Ok.\n\n" + hanzi + " (ren)"
+        text = "Ok, " + hanzi + " (ren)"
         for url, inserted in [("https://x.com/compose/post", True), ("https://www.threads.com/@a", False)]:
             target = SimpleNamespace(click=AsyncMock(), press=AsyncMock(), press_sequentially=AsyncMock(),
-                                     inner_text=AsyncMock(return_value="Ok.\n\n\n" + hanzi))
+                                     inner_text=AsyncMock(return_value="Ok, " + hanzi))
             page = SimpleNamespace(url=url, evaluate=AsyncMock(return_value=True), get_by_role=Mock(return_value=target))
             await bridge.execute(page, bridge.Command(method="fill", args=[text], steps=[{"method":"get_by_role","args":["textbox"]}]))
             typed = [c.args[0] for c in target.press_sequentially.await_args_list]
+            self.assertEqual([c.args[0] for c in target.press.await_args_list], ["ControlOrMeta+A", "Backspace"])
             if inserted:
-                self.assertEqual(typed, ["Ok.\n\n", " (ren)"])
+                self.assertEqual(typed, ["Ok, ", " (ren)"])
                 self.assertEqual([c.args[1] for c in page.evaluate.await_args_list], [hanzi])
             else:
                 self.assertEqual(typed, [text])
                 page.evaluate.assert_not_called()
 
-    async def test_fill_removes_a_hanzi_copy_x_adds_at_a_paragraph_start(self):
-        hanzi = chr(0x4EBA)
+    async def test_fill_inserts_hanzi_after_a_placeholder_at_a_paragraph_start_on_x(self):
+        hanzi = chr(0x4EBA) + chr(0x53E3)
         target = SimpleNamespace(click=AsyncMock(), press=AsyncMock(), press_sequentially=AsyncMock(),
-                                 inner_text=AsyncMock(side_effect=["Ok.\n\n\n" + hanzi + hanzi, "Ok.\n\n\n" + hanzi]))
+                                 inner_text=AsyncMock(return_value="Ok.\n\n\n" + hanzi))
         page = SimpleNamespace(url="https://x.com/compose/post", evaluate=AsyncMock(return_value=True), get_by_role=Mock(return_value=target))
         await bridge.execute(page, bridge.Command(method="fill", args=["Ok.\n\n" + hanzi + " (ren)"], steps=[{"method":"get_by_role","args":["textbox"]}]))
-        self.assertEqual([c.args[0] for c in target.press.await_args_list], ["ControlOrMeta+A", "Backspace", "Backspace"])
-        self.assertEqual([c.args[0] for c in target.press_sequentially.await_args_list], ["Ok.\n\n", " (ren)"])
+        self.assertEqual([c.args[0] for c in target.press_sequentially.await_args_list], ["Ok.\n\n", "x", " (ren)"])
+        self.assertEqual([c.args[1] for c in page.evaluate.await_args_list], [hanzi])
+        self.assertEqual([c.args[0] for c in target.press.await_args_list],
+                         ["ControlOrMeta+A", "Backspace", "ArrowLeft", "ArrowLeft", "Backspace", "ArrowRight", "ArrowRight"])
+
+    async def test_fill_inserts_a_leading_emoji_after_a_placeholder_on_x(self):
+        emoji = chr(0x1F642)
+        target = SimpleNamespace(click=AsyncMock(), press=AsyncMock(), press_sequentially=AsyncMock(), inner_text=AsyncMock(return_value=emoji))
+        page = SimpleNamespace(url="https://x.com/compose/post", evaluate=AsyncMock(return_value=True), get_by_role=Mock(return_value=target))
+        await bridge.execute(page, bridge.Command(method="fill", args=[emoji + " Hi"], steps=[{"method":"get_by_role","args":["textbox"]}]))
+        self.assertEqual([c.args[0] for c in target.press_sequentially.await_args_list], ["x", " Hi"])
+        self.assertEqual([c.args[0] for c in target.press.await_args_list], ["ControlOrMeta+A", "Backspace", "ArrowLeft", "Backspace", "ArrowRight"])
 
     async def test_typing_gets_more_time_than_the_default_action_timeout(self):
         target = SimpleNamespace(click=AsyncMock(), press=AsyncMock(), press_sequentially=AsyncMock())
@@ -107,7 +118,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         page = SimpleNamespace(url="https://x.com/compose/post", evaluate=AsyncMock(return_value=True), get_by_role=Mock(return_value=target))
         with self.assertRaises(HTTPException):
             await bridge.execute(page, bridge.Command(method="fill", args=["Ok.\n\n" + chr(0x4EBA) + " (ren)"], steps=[{"method":"get_by_role","args":["textbox"]}]))
-        self.assertEqual([c.args[0] for c in target.press_sequentially.await_args_list], ["Ok.\n\n"])
+        self.assertEqual([c.args[0] for c in target.press_sequentially.await_args_list], ["Ok.\n\n", "x"])
 
     async def test_fill_rejects_unexpected_unicode_mutations(self):
         target = SimpleNamespace(click=AsyncMock(), press=AsyncMock(), press_sequentially=AsyncMock(), inner_text=AsyncMock(return_value="wrong"))
