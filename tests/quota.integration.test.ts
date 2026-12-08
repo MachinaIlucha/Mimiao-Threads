@@ -135,6 +135,11 @@ describe('daily quota',()=>{
   expect(writers).toHaveLength(1);
   expect((writers[0][2] as any).evidence).not.toBeNull();
  });
+ it('writes nothing new for a paused account',async()=>{
+  await rows(sql`UPDATE settings SET value=jsonb_set(value,'{paused}','true'::jsonb) WHERE id=1`);
+  expect(await ensureDailyQuota(NOW)).toMatchObject({generated:0,after:0});
+  expect(generate).not.toHaveBeenCalled();
+ });
  it('migration 010 clears the stored pause',async()=>{
   await rows(sql`UPDATE settings SET value=jsonb_set(value,'{paused}','true'::jsonb) WHERE id=1`);
   await pool.query(await readFile(new URL('../server/migrations/010_always_publish.sql',import.meta.url),'utf8'));

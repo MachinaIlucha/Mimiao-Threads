@@ -86,7 +86,8 @@ export async function ensureDailyQuota(now=new Date()):Promise<QuotaResult> {
  });
  let posts:QuotaPost[]=[],genError:string|null=null;
  const remaining=target-before-recycled;
- if(remaining>0){try{({posts,error:genError}=await generateQuotaPosts(day,remaining,s));}catch(e){genError=safeMessage(e);}}
+ // A paused account cannot publish, so new posts written for today would only expire: recycle what exists, write nothing new.
+ if(remaining>0&&!s.paused){try{({posts,error:genError}=await generateQuotaPosts(day,remaining,s));}catch(e){genError=safeMessage(e);}}
  let generated=0;
  if(posts.length)generated=await transaction(async tx=>{
   await lockQuota(tx);

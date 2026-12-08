@@ -17,6 +17,7 @@ import { examplesFor } from '../domain/examples.js';
 import { HOOK_RULES, EMOJI_RULES, shapeOf, bandRange, bandsFor } from '../domain/devices.js';
 import { ZONE } from '../domain/schedule.js';
 import { stableHash } from '../domain/stable-hash.js';
+import { shortenInstruction } from '../packs/craft-text.js';
 export { WRITER_INSTRUCTION, REVIEW_INSTRUCTION } from '../packs/mimiao-text.js';
 
 export interface HistoryPost { id: string; text: string; theme: string | null; angle: string | null; format: string | null; status: string; at: string }
@@ -47,6 +48,7 @@ const RECENT_FIRST_WORDS = 30, RECENT_ENDING_STARTS = 10, RECENT_EMOJI = 10;
 
 
 const writerSchema = z.object({ variants: z.array(z.object({ text: z.string().min(1).max(600) })).length(2), topic: z.string().max(200), reason: z.string().max(1500) });
+const shortenSchema = z.object({ variants: z.array(z.object({ id: z.enum(['A', 'B']), text: z.string().min(1).max(600) })).max(2) });
 const reviewSchema = z.object({ items: z.array(z.object({ index: z.number().int().min(0), pick: z.enum(['A', 'B']), blocking: z.array(z.object({ variant: z.enum(['A', 'B']), issue: z.string().max(500) })).max(4), weak: z.boolean(), note: z.string().max(300) })).max(20) });
 type ReviewItem = z.infer<typeof reviewSchema>['items'][number];
 interface Variant { id: 'A' | 'B'; text: string }
@@ -159,6 +161,16 @@ export function variantErrors(text: string, brief: Brief, settings: Settings, hi
   return errors;
 }
 
+/** True when a variant is over the format's upper limit and every one of its problems is about length. */
+export function onlyTooLong(length: number, max: number, errors: readonly string[]): boolean {
+  return length > max && errors.length > 0 && errors.every(error => /^Длина \d+ знаков вне диапазона/.test(error) || /^Больше \d+ /.test(error));
+}
+
+/** The range the writer aims for. X counts Chinese characters and emoji double and the writer cannot count that exactly, so its target ends 15% under the hard limit; the hard check still uses the full limit. */
+export function lengthTarget(platform: 'threads' | 'x', limits: { min: number; max: number }): { min: number; max: number } {
+  return platform === 'x' ? { min: limits.min, max: Math.max(limits.min + 20, Math.round(limits.max * 0.85)) } : limits;
+}
+
 /** The writer's user message: one brief and the little context it needs. */
 export function writerInput(brief: Brief, ctx: WriterContext) {
   const p = pack();
@@ -170,7 +182,7 @@ export function writerInput(brief: Brief, ctx: WriterContext) {
   return {
     brief: {
       format: brief.format, formatRules: p.formatRules[brief.format], shape: shape?.rule ?? '',
-      length: bandRange(formatLimitsFor(platformKey, p.formatLimits)[brief.format], brief.band, bandsFor(platformKey)),
+      length: bandRange(lengthTarget(platformKey, formatLimitsFor(platformKey, p.formatLimits)[brief.format]), brief.band, bandsFor(platformKey)),
       audience: p.audienceHints[brief.audience] ?? '', theme: theme?.label ?? brief.theme,
       situation: founder ? '' : theme?.seed ?? '', angle: founder ? '' : angle?.seed ?? '',
       opening: brief.hook === 'address' ? p.openingRules.address : HOOK_RULES[brief.hook], ending: p.endingRules[brief.ending],
@@ -211,17 +223,41 @@ export async function writeBriefs(briefs: readonly Brief[], ctx: WriterContext):
   let providerFailures = 0, stopped = false;
   const canStart = () => !stopped && Date.now() < ctx.deadline;
 
+  /** One cheap call shortens variants that failed only on length; each result goes through the same checks as a written variant. */
+  const shorten = async (brief: Brief, variants: readonly Variant[]): Promise<Variant[]> => {
+    const platformKey = currentAccount().platform, max = formatLimitsFor(platformKey, pack().formatLimits)[brief.format].max;
+    try {
+      const out = await generate('post-shorten', shortenInstruction(platformKey), { limit: max, target: Math.round(max * 0.9), variants: variants.map(v => ({ id: v.id, text: v.text, length: postLength(platformKey, v.text) })) }, shortenSchema);
+      const fixed: Variant[] = [];
+      for (const v of out.variants) {
+        if (!variants.some(original => original.id === v.id) || fixed.some(done => done.id === v.id)) continue;
+        const text = autoParagraphs(tidyEmoji(v.text)), errors = variantErrors(text, brief, ctx.settings, historyTexts, invitation, surface);
+        if (errors.length) rejections.push(`${label(brief)} ${v.id} после сокращения: ${errors.join('; ')}`); else fixed.push({ id: v.id, text });
+      }
+      return fixed;
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'DEEPSEEK_MISSING') throw error;
+      rejections.push(`${label(brief)}: сокращение не удалось: ${safeMessage(error)}`);
+      return [];
+    }
+  };
+
   const draft = async (brief: Brief): Promise<Draft | null> => {
     try {
       const record = brief.evidenceId ? ctx.evidence.find(e => e.id === brief.evidenceId) : undefined;
       const out = await generate('post-writer', pack().instructions.writer(currentAccount().handle, currentAccount().platform), writerInput(brief, ctx), writerSchema, usable(record) && record.url ? [record.url] : []);
       providerFailures = 0;
-      const valid: Variant[] = [], problems: string[] = [];
+      const valid: Variant[] = [], tooLong: Variant[] = [], problems: string[] = [];
+      const platformKey = currentAccount().platform, max = formatLimitsFor(platformKey, pack().formatLimits)[brief.format].max;
       out.variants.forEach((variant, i) => {
         const text = autoParagraphs(tidyEmoji(variant.text)), id: 'A' | 'B' = i === 0 ? 'A' : 'B';
         const errors = variantErrors(text, brief, ctx.settings, historyTexts, invitation, surface);
-        if (errors.length) { problems.push(`${id}: ${errors.join('; ')}`); rejections.push(`${label(brief)} ${id}: ${errors.join('; ')}`); } else valid.push({ id, text });
+        if (!errors.length) { valid.push({ id, text }); return; }
+        problems.push(`${id}: ${errors.join('; ')}`); rejections.push(`${label(brief)} ${id}: ${errors.join('; ')}`);
+        if (onlyTooLong(postLength(platformKey, text), max, errors)) tooLong.push({ id, text });
       });
+      // No usable variant, but at least one failed only on length: shorten it cheaply before giving the brief up.
+      if (!valid.length && tooLong.length && canStart()) valid.push(...await shorten(brief, tooLong));
       if (!valid.length) { failures.push(`${label(brief)}: ${problems.join(' | ')}`); return null; }
       return { brief, topic: out.topic.trim() || (pack().themeByKey(brief.theme)?.label ?? brief.theme), reason: out.reason.trim(), variants: valid };
     } catch (error) {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PRIMARY, runWithAccount } from '../server/account';
 import { pack, packFor } from '../server/packs/index';
 import { WRITER_INSTRUCTION, REVIEW_INSTRUCTION } from '../server/services/post-writer';
+import { shortenInstruction } from '../server/packs/craft-text';
 import { LAYOUT_INSTRUCTION } from '../server/services/post-layout';
 import { THREAD_REPLY_INSTRUCTION } from '../server/services/discussions';
 import { initialSettings } from '../server/migrate';
@@ -40,5 +41,11 @@ describe('content packs', () => {
     expect(writer).not.toContain('Make the situation concrete');
     expect(p.instructions.review('threads')).toContain('Practical advice in a useful post is not weak');
     for (const hint of Object.values(p.audienceHints)) expect(hint).not.toContain('обращение');
+  });
+
+  it('shortenInstruction names the X counting only for X', () => {
+    expect(shortenInstruction('x')).toContain('each Chinese character and each emoji counts 2');
+    expect(shortenInstruction('threads')).not.toContain('Chinese character and each emoji');
+    expect(shortenInstruction('threads')).toContain('counting spaces and line breaks');
   });
 });

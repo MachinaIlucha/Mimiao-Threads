@@ -15,6 +15,7 @@ const BASE_PROFILE:KindProfile={model:null,thinking:false,maxTokens:7000,timeout
 const PROFILES:Readonly<Record<string,Partial<KindProfile>>>={
  'post-writer':{model:WRITER_MODEL,thinking:true,maxTokens:16_000,timeoutMs:180_000,temperature:null,attempts:2},
  'post-review':{temperature:0.2,maxTokens:6000,timeoutMs:120_000,attempts:2},
+ 'post-shorten':{temperature:0.2,maxTokens:1500,timeoutMs:60_000,attempts:2},
  'plan-review':{temperature:0.2},
 };
 /** Applied once when the primary call returns no valid JSON or DeepSeek rejects it with HTTP 400. */

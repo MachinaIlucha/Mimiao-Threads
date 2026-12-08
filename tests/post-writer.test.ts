@@ -17,7 +17,7 @@ import { pack } from '../server/packs/index';
 import { formatLimitsFor } from '../shared/text-length';
 import { FORMATS, formatMix } from '../shared/formats';
 import {
-  dayPostsFor, invitationAllowed, kyivDayOf, loadWriterData, themeUsage, toCandidate, variantErrors, writeBriefs, writerInput, recentSurface,
+  dayPostsFor, invitationAllowed, kyivDayOf, loadWriterData, themeUsage, toCandidate, variantErrors, writeBriefs, writerInput, recentSurface, onlyTooLong, lengthTarget,
   type EvidenceRecord, type HistoryPost, type WriterContext, type WrittenPost,
 } from '../server/services/post-writer';
 import { briefSpec, textFor } from './helpers/brief-text';
@@ -34,15 +34,29 @@ function defaultWriter(inp: any, call: number) {
 function defaultReview(inp: any, pick: (index: number) => 'A' | 'B' = () => 'A', mark: (index: number) => { blocking?: { variant: 'A' | 'B'; issue: string }[]; weak?: boolean } = () => ({})) {
   return { items: inp.items.map((item: any) => ({ index: item.index, pick: pick(item.index), blocking: mark(item.index).blocking ?? [], weak: mark(item.index).weak ?? false, note: 'ok' })) };
 }
-function mockGenerate(handlers: { writer?: (inp: any, call: number) => unknown; review?: (inp: any, call: number) => unknown } = {}) {
-  let writerCalls = 0, reviewCalls = 0;
+function mockGenerate(handlers: { writer?: (inp: any, call: number) => unknown; review?: (inp: any, call: number) => unknown; shorten?: (inp: any, call: number) => unknown } = {}) {
+  let writerCalls = 0, reviewCalls = 0, shortenCalls = 0;
   gen.mockReset();
   gen.mockImplementation((async (kind: string, _instruction: string, inp: any) => {
     if (kind === 'post-writer') { const call = writerCalls++; return handlers.writer ? handlers.writer(inp, call) : defaultWriter(inp, call); }
+    if (kind === 'post-shorten') { if (!handlers.shorten) throw new Error('unexpected post-shorten call'); return handlers.shorten(inp, shortenCalls++); }
     const call = reviewCalls++;
     return handlers.review ? handlers.review(inp, call) : defaultReview(inp);
   }) as never);
 }
+/** A valid text made too long by extra filler sentences in the paragraph before the ending (paragraphs stay within 220 characters). */
+function overlong(text: string, max: number): string {
+  const paragraphs = text.split('\n\n'), at = paragraphs.length - 2;
+  const fillers = ['Годинник у вітальні відставав на десять хвилин.', 'Кошик із яблуками стояв просто біля дверей.', 'Над містом висів густий туман з самого ранку.', 'Лампа над столом блимала через стару проводку.'];
+  for (const filler of fillers) {
+    if ([...paragraphs.join('\n\n')].length > max) break;
+    const next = at === 0 ? paragraphs[at].replace(/ (\S+)$/, ` ${filler} $1`) : `${paragraphs[at]} ${filler}`;
+    if ([...next].length > 220) break;
+    paragraphs[at] = next;
+  }
+  return paragraphs.join('\n\n');
+}
+function dilemmaBrief(): Brief { return buildBriefs({ day, formats: ['dilemma'], usage: [] })[0]; }
 function context(over: Partial<WriterContext> = {}): WriterContext {
   return { day, settings: defaults, history: [], evidence: [], deadline: Date.now() + 60_000, ...over };
 }
@@ -361,6 +375,75 @@ describe('writeBriefs', () => {
     await writeBriefs(defaultBriefs(), context({ onProgress }));
     expect(onProgress).toHaveBeenCalledTimes(calls('post-writer').length);
     expect(onProgress).toHaveBeenCalled();
+  });
+});
+
+describe('shortening instead of rewriting', () => {
+  const dilemmaMax = formatLimitsFor('threads', pack().formatLimits).dilemma.max;
+  const tooLongOf = (brief: Brief, call: number, id: 'A' | 'B') => overlong(textFor(spec(brief), call, id), dilemmaMax);
+
+  it('onlyTooLong accepts only variants over the limit with length problems alone', () => {
+    expect(onlyTooLong(300, 280, ['Длина 300 знаков вне диапазона от 140 до 280 для формата story', 'Больше 280 знаков для X'])).toBe(true);
+    expect(onlyTooLong(300, 280, ['Длина 300 знаков вне диапазона от 140 до 280 для формата story', 'Начало «address» запрещено для этого поста'])).toBe(false);
+    expect(onlyTooLong(40, 220, ['Длина 40 знаков вне диапазона от 60 до 220 для формата dilemma'])).toBe(false);
+    expect(onlyTooLong(300, 280, [])).toBe(false);
+  });
+
+  it('lengthTarget leaves Threads limits and trims the X target', () => {
+    expect(lengthTarget('threads', { min: 60, max: 220 })).toEqual({ min: 60, max: 220 });
+    expect(lengthTarget('x', { min: 140, max: 280 })).toEqual({ min: 140, max: 238 });
+    expect(lengthTarget('x', { min: 60, max: 70 })).toEqual({ min: 60, max: 80 });
+  });
+
+  it('shortens variants that are only too long instead of failing the brief', async () => {
+    const brief = dilemmaBrief();
+    mockGenerate({
+      writer: () => ({ variants: [{ text: tooLongOf(brief, 0, 'A') }, { text: tooLongOf(brief, 0, 'B') }], topic: 'Тема', reason: 'Причина' }),
+      shorten: inp => ({ variants: inp.variants.map((v: any) => ({ id: v.id, text: textFor(spec(brief), 0, v.id) })) }),
+    });
+    const result = await writeBriefs([brief], context());
+    expect(result.posts).toHaveLength(1);
+    expect(calls('post-writer')).toHaveLength(1);
+    expect(calls('post-shorten')).toHaveLength(1);
+    const sent = input(calls('post-shorten')[0]);
+    expect(sent.limit).toBe(220);
+    expect(sent.target).toBe(198);
+    expect(sent.variants).toHaveLength(2);
+    for (const v of sent.variants) expect(v.length).toBeGreaterThan(220);
+    expect(result.failures).toEqual([]);
+    expect(result.rejections).toHaveLength(2);
+  });
+
+  it('does not shorten when one variant is already valid', async () => {
+    const brief = dilemmaBrief();
+    mockGenerate({ writer: () => ({ variants: [{ text: textFor(spec(brief), 0, 'A') }, { text: tooLongOf(brief, 0, 'B') }], topic: 'Тема', reason: 'Причина' }) });
+    const result = await writeBriefs([brief], context());
+    expect(calls('post-shorten')).toHaveLength(0);
+    expect(result.posts).toHaveLength(1);
+  });
+
+  it('fails the brief as before when the shortened text is still invalid', async () => {
+    const brief = dilemmaBrief();
+    const long = [tooLongOf(brief, 0, 'A'), tooLongOf(brief, 0, 'B')];
+    mockGenerate({
+      writer: () => ({ variants: long.map(text => ({ text })), topic: 'Тема', reason: 'Причина' }),
+      shorten: inp => ({ variants: inp.variants.map((v: any) => ({ id: v.id, text: v.text })) }),
+    });
+    const result = await writeBriefs([brief], context());
+    expect(result.posts).toEqual([]);
+    expect(result.failures.length).toBeGreaterThan(0);
+    expect(result.rejections.some(r => r.includes('после сокращения'))).toBe(true);
+  });
+
+  it('survives a failing shorten call', async () => {
+    const brief = dilemmaBrief();
+    mockGenerate({
+      writer: () => ({ variants: [{ text: tooLongOf(brief, 0, 'A') }, { text: tooLongOf(brief, 0, 'B') }], topic: 'Тема', reason: 'Причина' }),
+      shorten: () => { throw new Error('boom'); },
+    });
+    const result = await writeBriefs([brief], context());
+    expect(result.posts).toEqual([]);
+    expect(result.rejections.some(r => r.includes('сокращение не удалось'))).toBe(true);
   });
 });
 
