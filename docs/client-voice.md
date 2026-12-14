@@ -42,7 +42,13 @@ The tone check is `voiceToneErrors` in `server/domain/client-voice.ts`, and the 
 
 ## Stored voice note
 
-Migration `server/migrations/022_owner_voice.sql` replaces the stored voice note as a whole. The old notes asked for a chatty tone and one or two emoji in wordings that differ between installations, so single sentences cannot be matched. The primary schema (`public`, `@mimiao.crm`) always receives the new Ukrainian note. Another account schema is changed only when its note still equals the old default of the English Mimiao pack, and then it receives the new English default. A schema without a settings row is left alone and starts from the new defaults. The migration is idempotent.
+Migration `server/migrations/022_owner_voice.sql` changes a stored voice note narrowly. The production note of `@mimiao.crm`, read on 2026-12-14, holds rules that are not about tone and must stay: where the discount and the site address may appear, the share of posts for tutors, the Solo plans. Only one of its sentences set the old tone. The migration therefore works in three steps:
+
+1. A note that still equals an old pack default (Ukrainian or English Mimiao) becomes the new default.
+2. Otherwise, in a note that holds the old tone sentence («Тепло, конкретно, з повагою на «ви». Одна думка, короткі абзаци.»), only that sentence is replaced by the new tone. Every other sentence stays as it is.
+3. Any other note is not touched.
+
+The file runs in every account schema and matches by text, so a Zibao note is never changed. A schema without a settings row is left alone and starts from the new defaults. The migration is idempotent.
 
 The previous text is kept in the journal: an `operations` row of kind `voice` holds it in `details.previousVoice`, together with `voiceVersion`. To restore it, run:
 
