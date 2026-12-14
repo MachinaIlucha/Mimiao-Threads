@@ -7,6 +7,7 @@ import { LAYOUT_INSTRUCTION } from '../server/services/post-layout';
 import { THREAD_REPLY_INSTRUCTION } from '../server/services/discussions';
 import { initialSettings } from '../server/migrate';
 import { defaults } from '../server/defaults';
+import { EXPRESSIVE_LAYOUT, QUIET_LAYOUT, QUIET_EMOJI_MESSAGE } from '../server/domain/thread-layout';
 
 describe('content packs', () => {
   it('the primary account uses the mimiao-uk pack', () => {
@@ -47,5 +48,26 @@ describe('content packs', () => {
     expect(shortenInstruction('x')).toContain('each Chinese character and each emoji counts 2');
     expect(shortenInstruction('threads')).not.toContain('Chinese character and each emoji');
     expect(shortenInstruction('threads')).toContain('counting spaces and line breaks');
+  });
+
+  it('the Mimiao packs use the quiet layout and Zibao keeps the expressive one', () => {
+    expect(packFor('mimiao-uk').layout).toEqual(QUIET_LAYOUT);
+    expect(packFor('mimiao-en').layout).toEqual(QUIET_LAYOUT);
+    expect(packFor('zibao-en').layout).toEqual(EXPRESSIVE_LAYOUT);
+    expect(packFor('zibao-uk').layout).toEqual(EXPRESSIVE_LAYOUT);
+  });
+  it('the Mimiao writers ask for no emoji or one white heart; Zibao still asks for one or two', () => {
+    for (const key of ['mimiao-uk', 'mimiao-en']) {
+      const { instructions } = packFor(key);
+      expect(instructions.writer('acct', 'threads'), key).toContain('a single 🤍 as the very last character');
+      expect(instructions.writer('acct', 'threads'), key).not.toContain('one or two fitting emoji');
+      expect(instructions.review('threads'), key).toContain('breaks the voice');
+    }
+    for (const key of ['zibao-en', 'zibao-uk']) expect(packFor(key).instructions.writer('acct', 'threads'), key).toContain('one or two fitting emoji');
+  });
+  it('the English Mimiao pack checks the quiet emoji rule', () => {
+    expect(packFor('mimiao-en').postTextErrors('A quiet thought 🙂')).toContain(QUIET_EMOJI_MESSAGE);
+    expect(packFor('mimiao-en').postTextErrors('A quiet thought 🤍')).toEqual([]);
+    expect(packFor('zibao-en').postTextErrors('A thought 🙂')).toEqual([]);
   });
 });

@@ -8,6 +8,7 @@ import { englishLanguageErrors, isEnglishText, englishDash, englishPatterns, eng
 import { ukrainianLanguageErrors, isUkrainianText, ukrainianPatterns, ukrainianCommentErrors, ukrainianDash } from './lang/uk.js';
 import { ZIBAO_KNOWLEDGE_EN, ZIBAO_KNOWLEDGE_UK } from './zibao-facts.js';
 import { zibaoThemes } from './zibao-themes.js';
+import { EXPRESSIVE_LAYOUT } from '../domain/thread-layout.js';
 import { lengthRule } from '../../shared/text-length.js';
 import { WRITER_CRAFT, WRITER_FORM, WRITER_EXAMPLES, reviewPick, REVIEW_WEAK } from './craft-text.js';
 
@@ -104,6 +105,7 @@ function build(v: Variant): ContentPack {
     }),
     voiceVersion: 'zibao-2026-12-08', voice: v.voice,
     voiceInstruction: voice.voiceInstruction, clientVoiceErrors: voice.clientVoiceErrors, postTextErrors: voice.postTextErrors,
+    layout: EXPRESSIVE_LAYOUT,
     languageErrors: v.languageErrors,
     instructions: instructionsFor(v.language),
     seedReplyExamples: [],

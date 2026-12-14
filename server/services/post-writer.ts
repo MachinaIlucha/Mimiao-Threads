@@ -9,12 +9,12 @@ import { withNextAngle, type Brief, type ThemeUse } from '../domain/briefs.js';
 import { firstSentence } from '../domain/patterns.js';
 import { firstWords, endingStart, emojisOf, numericTokens } from '../domain/sameness.js';
 import { checkText, similarity } from '../domain/editorial.js';
-import { autoParagraphs, postLayoutErrors, tidyEmoji } from '../domain/thread-layout.js';
+import { autoParagraphs, postLayoutErrors, tidyEmoji, dropTrailingHeart } from '../domain/thread-layout.js';
 import { pack } from '../packs/index.js';
 import { currentAccount } from '../account.js';
 import { formatLimitsFor, postLength } from '../../shared/text-length.js';
 import { examplesFor } from '../domain/examples.js';
-import { HOOK_RULES, EMOJI_RULES, shapeOf, bandRange, bandsFor } from '../domain/devices.js';
+import { HOOK_RULES, emojiRule, shapeOf, bandRange, bandsFor } from '../domain/devices.js';
 import { ZONE } from '../domain/schedule.js';
 import { stableHash } from '../domain/stable-hash.js';
 import { shortenInstruction } from '../packs/craft-text.js';
@@ -142,7 +142,7 @@ export function variantErrors(text: string, brief: Brief, settings: Settings, hi
   if (length < limits.min || length > limits.max) errors.push(`Длина ${length} знаков вне диапазона от ${limits.min} до ${limits.max} для формата ${brief.format}`);
   errors.push(...checkText(text, settings, [...history]));
   errors.push(...p.postTextErrors(text));
-  errors.push(...postLayoutErrors(text));
+  errors.push(...postLayoutErrors(text, p.layout));
   const opening = p.openingOf(text), ending = p.endingOf(text);
   if (brief.avoidOpenings.includes(opening)) errors.push(`Начало «${opening}» запрещено для этого поста`);
   if (brief.avoidEndings.includes(ending)) errors.push(`Концовка «${ending}» запрещена для этого поста`);
@@ -155,7 +155,7 @@ export function variantErrors(text: string, brief: Brief, settings: Settings, hi
   // The address hook is capped at one post a day and has few vocatives to choose from, so its first words are not compared.
   if (brief.hook !== 'address' && start && recent.firstWords.includes(start)) errors.push(`Начало «${start}» уже было в недавних постах`);
   if (endStart && recent.endingStarts.includes(endStart)) errors.push(`Последняя фраза снова начинается с «${endStart}»`);
-  const reused = emojisOf(text).filter(e => recent.emoji.includes(e));
+  const reused = p.layout.emoji === 'quiet' ? [] : emojisOf(text).filter(e => recent.emoji.includes(e));
   if (reused.length) errors.push(`Эмодзи ${reused.join(' ')} уже были в недавних постах`);
   if (numericTokens(firstSentence(text)) > 2) errors.push('В первой фразе больше двух чисел');
   return errors;
@@ -169,6 +169,13 @@ export function onlyTooLong(length: number, max: number, errors: readonly string
 /** The range the writer aims for. X counts Chinese characters and emoji double and the writer cannot count that exactly, so its target ends 15% under the hard limit; the hard check still uses the full limit. */
 export function lengthTarget(platform: 'threads' | 'x', limits: { min: number; max: number }): { min: number; max: number } {
   return platform === 'x' ? { min: limits.min, max: Math.max(limits.min + 20, Math.round(limits.max * 0.85)) } : limits;
+}
+
+/** Mechanical layout of a written variant before validation: emoji placement and paragraphs by the pack's layout; in a quiet pack a closing white heart stays only when the brief allows it. Words never change. */
+export function tidyVariant(raw: string, brief: Pick<Brief, 'emojiPlace'>): string {
+  const layout = pack().layout;
+  const text = autoParagraphs(tidyEmoji(raw), layout.paragraphMax);
+  return layout.emoji === 'quiet' && brief.emojiPlace !== 'end' ? dropTrailingHeart(text) : text;
 }
 
 /** The writer's user message: one brief and the little context it needs. */
@@ -188,8 +195,8 @@ export function writerInput(brief: Brief, ctx: WriterContext) {
       opening: brief.hook === 'address' ? p.openingRules.address : HOOK_RULES[brief.hook], ending: p.endingRules[brief.ending],
       neverOpenWith: brief.avoidOpenings.map(o => p.openingRules[o]), neverEndWith: brief.avoidEndings.map(e => p.endingRules[e]),
       neverStartWith: surface.firstWords, neverStartLastSentenceWith: surface.endingStarts,
-      emoji: EMOJI_RULES[brief.emojiPlace],
-      neverUseEmoji: surface.emoji,
+      emoji: emojiRule(p.layout, brief.emojiPlace),
+      neverUseEmoji: p.layout.emoji === 'quiet' ? [] : surface.emoji,
       invitationAllowed: brief.format === 'product' && !founder && invitationAllowed(ctx.history),
     },
     knowledge: ctx.settings.knowledge, voice: ctx.settings.voice, forbidden: ctx.settings.forbidden, preferences: ctx.settings.preferred,
@@ -231,7 +238,7 @@ export async function writeBriefs(briefs: readonly Brief[], ctx: WriterContext):
       const fixed: Variant[] = [];
       for (const v of out.variants) {
         if (!variants.some(original => original.id === v.id) || fixed.some(done => done.id === v.id)) continue;
-        const text = autoParagraphs(tidyEmoji(v.text)), errors = variantErrors(text, brief, ctx.settings, historyTexts, invitation, surface);
+        const text = tidyVariant(v.text, brief), errors = variantErrors(text, brief, ctx.settings, historyTexts, invitation, surface);
         if (errors.length) rejections.push(`${label(brief)} ${v.id} после сокращения: ${errors.join('; ')}`); else fixed.push({ id: v.id, text });
       }
       return fixed;
@@ -250,7 +257,7 @@ export async function writeBriefs(briefs: readonly Brief[], ctx: WriterContext):
       const valid: Variant[] = [], tooLong: Variant[] = [], problems: string[] = [];
       const platformKey = currentAccount().platform, max = formatLimitsFor(platformKey, pack().formatLimits)[brief.format].max;
       out.variants.forEach((variant, i) => {
-        const text = autoParagraphs(tidyEmoji(variant.text)), id: 'A' | 'B' = i === 0 ? 'A' : 'B';
+        const text = tidyVariant(variant.text, brief), id: 'A' | 'B' = i === 0 ? 'A' : 'B';
         const errors = variantErrors(text, brief, ctx.settings, historyTexts, invitation, surface);
         if (!errors.length) { valid.push({ id, text }); return; }
         problems.push(`${id}: ${errors.join('; ')}`); rejections.push(`${label(brief)} ${id}: ${errors.join('; ')}`);
@@ -324,7 +331,7 @@ export async function writeBriefs(briefs: readonly Brief[], ctx: WriterContext):
   // Posts of one batch are written at the same time and cannot see each other: compare them here.
   const collides = (text: string) => {
     const start = firstWords(text), endStart = endingStart(text), emoji = emojisOf(text);
-    return posts.some(post => (!!start && firstWords(post.text) === start) || (!!endStart && endingStart(post.text) === endStart) || emojisOf(post.text).some(e => emoji.includes(e)));
+    return posts.some(post => (!!start && firstWords(post.text) === start) || (!!endStart && endingStart(post.text) === endStart) || (pack().layout.emoji !== 'quiet' && emojisOf(post.text).some(e => emoji.includes(e))));
   };
   for (const brief of briefs) {
     const chosen = results.get(brief.index);

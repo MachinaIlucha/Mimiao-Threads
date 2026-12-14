@@ -61,10 +61,10 @@ export function englishCommentErrors(draft: string, mentionsProduct: (t: string)
 const voiceKinds = new Set(['post-writer', 'variant', 'reply', 'thread-reply']);
 const checkedKinds = new Set(['variant', 'reply', 'thread-reply']);
 /** Voice helpers for packs without Mimiao's communication documents. */
-export function makeVoice({ heading, voice, dash }: { heading: string; voice: string; dash: (text: string | undefined) => boolean }): { voiceInstruction(kind: string): string; clientVoiceErrors(kind: string, result: unknown): string[]; postTextErrors(text: string): string[] } {
+export function makeVoice({ heading, voice, dash, tone }: { heading: string; voice: string; dash: (text: string | undefined) => boolean; tone?: (text: string) => string[] }): { voiceInstruction(kind: string): string; clientVoiceErrors(kind: string, result: unknown): string[]; postTextErrors(text: string): string[] } {
   return {
     voiceInstruction: kind => voiceKinds.has(kind) ? `\n\n${heading}\n${voice}` : '',
-    postTextErrors: text => [...(dash(text) ? [DASH_MESSAGE] : []), ...threadLayoutErrors(text)],
+    postTextErrors: text => [...(dash(text) ? [DASH_MESSAGE] : []), ...threadLayoutErrors(text), ...(tone?.(text) ?? [])],
     clientVoiceErrors(kind, result) {
       if (!checkedKinds.has(kind)) return [];
       const value = result as { text?: string; alternative?: string; draft?: string };
@@ -73,6 +73,7 @@ export function makeVoice({ heading, voice, dash }: { heading: string; voice: st
         : [{ field: 'text', text: value.text }, ...(typeof value.alternative === 'string' ? [{ field: 'alternative', text: value.alternative }] : [])];
       const errors = copy.some(p => dash(p.text)) ? [DASH_MESSAGE] : [];
       if (kind !== 'reply') for (const { field, text } of copy) errors.push(...threadLayoutErrors(text || '').map(error => `${field}: ${error}`));
+      if (tone) for (const { field, text } of copy) errors.push(...tone(text || '').map(error => `${field}: ${error}`));
       return errors;
     },
   };

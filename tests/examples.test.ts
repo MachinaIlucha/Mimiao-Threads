@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FORMATS, FORMAT_LIMITS } from '../shared/formats';
 import { SEED_EXAMPLES, examplesFor } from '../server/domain/examples';
-import { postLayoutErrors } from '../server/domain/thread-layout';
+import { postLayoutErrors, QUIET_LAYOUT } from '../server/domain/thread-layout';
 import { postTextErrors } from '../server/domain/client-voice';
 import { openingOf, endingOf, retellsNarrator } from '../server/domain/patterns';
 import { mentionsProduct } from '../server/domain/product-cta';
@@ -16,7 +16,7 @@ describe('seed examples', () => {
       const length = [...text].length;
       expect(length, label).toBeGreaterThanOrEqual(FORMAT_LIMITS[format].min);
       expect(length, label).toBeLessThanOrEqual(FORMAT_LIMITS[format].max);
-      expect(postLayoutErrors(text), label).toEqual([]);
+      expect(postLayoutErrors(text, QUIET_LAYOUT), label).toEqual([]);
       expect(postTextErrors(text), label).toEqual([]);
       expect(openingOf(text), label).not.toBe('address');
       expect(openingOf(text), label).not.toBe('retold');
@@ -29,15 +29,16 @@ describe('seed examples', () => {
     }
   });
 
-  it('no two seed examples start, end or decorate alike', () => {
+  it('no two seed examples start or end alike, and fewer than half close with a heart', () => {
     const all = FORMATS.flatMap(format => SEED_EXAMPLES[format]);
     const starts = all.map(example => firstWords(example.text));
     expect(new Set(starts).size).toBe(starts.length);
     for (const start of starts) expect(start).not.toBe('');
     const ends = all.map(example => endingStart(example.text)).filter(Boolean);
     expect(new Set(ends).size).toBe(ends.length);
-    const emojis = all.flatMap(example => [...new Set(emojisOf(example.text))]);
-    expect(new Set(emojis).size).toBe(emojis.length);
+    const withEmoji = all.filter(example => emojisOf(example.text).length > 0);
+    for (const example of withEmoji) expect(emojisOf(example.text)).toEqual(['🤍']);
+    expect(withEmoji.length).toBeLessThan(all.length / 2);
   });
 
   it('rotates seed examples and skips the brief\'s shape', () => {

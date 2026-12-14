@@ -23,6 +23,7 @@ export interface Brief {
   shape: string;
   /** Soft length target inside the format limits. */
   band: Band;
+  /** Where the emoji goes; in a pack with the quiet layout, whether the post may close with a white heart ('end') or carries none ('none'). */
   emojiPlace: EmojiPlace;
   /** Opening class the hook produces (HOOK_SURFACE[hook]) and the requested ending; never contained in the matching avoid list. */
   opening: Opening;
@@ -161,7 +162,7 @@ export function buildBriefs(input: BriefInput): Brief[] {
     const turn = offset + dayNumber + dayPosts.length + index;
     briefs.push({
       index, format, theme: theme.key, angle: angle.key, audience: theme.audience,
-      hook, shape: shape.key, band: bands[turn % bands.length], emojiPlace: turn % 2 === 0 ? 'inside' : 'end',
+      hook, shape: shape.key, band: bands[turn % bands.length], emojiPlace: p.layout.emoji === 'quiet' ? (turn % 3 === 0 ? 'end' : 'none') : (turn % 2 === 0 ? 'inside' : 'end'),
       opening, ending,
       avoidOpenings: OPENINGS.filter(o => avoid.has(o)), avoidEndings: bannedEndings.filter(e => e !== ending),
       evidenceId,

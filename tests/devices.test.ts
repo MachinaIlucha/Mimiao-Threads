@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FORMATS } from '../shared/formats';
-import { HOOKS, HOOKS_BY_FORMAT, HOOK_SURFACE, HOOK_RULES, EMOJI_RULES, SHAPES_BY_FORMAT, shapesFor, bandsFor, bandRange } from '../server/domain/devices';
+import { HOOKS, HOOKS_BY_FORMAT, HOOK_SURFACE, HOOK_RULES, EMOJI_RULES, QUIET_EMOJI_RULES, emojiRule, SHAPES_BY_FORMAT, shapesFor, bandsFor, bandRange } from '../server/domain/devices';
+import { EXPRESSIVE_LAYOUT, QUIET_LAYOUT } from '../server/domain/thread-layout';
 
 describe('devices', () => {
   it('every format has at least four ordinary shapes with unique keys', () => {
@@ -47,5 +48,18 @@ describe('devices', () => {
     expect(medium.max).toBe(long.min);
     expect(bandsFor('x')).toEqual(['short', 'long']);
     expect(bandRange(limits, 'medium', bandsFor('x'))).toEqual({ min: 60, max: 220 });
+  });
+
+  it('the quiet emoji rules name the white heart and nothing else', () => {
+    const dash = /[‒-―]|\s-\s/u;
+    expect(emojiRule(QUIET_LAYOUT, 'end')).toContain('🤍');
+    expect(emojiRule(QUIET_LAYOUT, 'none')).toBe('No emoji in this post.');
+    expect(emojiRule(QUIET_LAYOUT, 'inside')).toBe('No emoji in this post.');
+    for (const rule of Object.values(QUIET_EMOJI_RULES)) expect(rule).not.toMatch(dash);
+  });
+
+  it('the expressive emoji rules are unchanged', () => {
+    expect(emojiRule(EXPRESSIVE_LAYOUT, 'inside')).toBe(EMOJI_RULES.inside);
+    expect(emojiRule(EXPRESSIVE_LAYOUT, 'end')).toBe(EMOJI_RULES.end);
   });
 });

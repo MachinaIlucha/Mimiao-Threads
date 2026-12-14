@@ -9,6 +9,8 @@ import {rows,one} from '../server/db';
 import {draftThreadReply,draftReply,SEED_REPLY_EXAMPLES} from '../server/services/discussions';
 import {clientVoiceInstruction,clientVoiceErrors} from '../server/domain/client-voice';
 import {CLIENT_VOICE} from '../shared/client-voice';
+import {commentErrors} from '../server/domain/engagement';
+import {postTextErrors} from '../server/domain/client-voice';
 import {CLIENT_COMMUNICATION_SOURCES} from '../shared/client-communication-sources';
 const id='00000000-0000-4000-8000-000000000001';
 const valid={text:'Коротко й тепло.',alternative:'Цікаво, як ви це вирішуєте з батьками учнів?',reason:'Причина'};
@@ -45,3 +47,4 @@ it('gives the thread reply only the Threads voice and checks both variants',()=>
  expect(clientVoiceErrors('thread-reply',{text:'Урок — це розмова.',alternative:'Друга думка.'}).some(e=>e.includes('без тире'))).toBe(true);
  expect(clientVoiceErrors('thread-reply',{text:'Урок це розмова.',alternative:'Друга — думка.'}).some(e=>e.includes('без тире'))).toBe(true);
 });
+it('offers reply examples that pass the comment checks',()=>{for(const example of SEED_REPLY_EXAMPLES){expect(commentErrors(example)).toEqual([]);expect(postTextErrors(example)).toEqual([]);expect([...example].length).toBeLessThanOrEqual(120);}});

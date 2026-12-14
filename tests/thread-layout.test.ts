@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {autoParagraphs,countEmojis,decorFree,postLayoutErrors,threadLayoutErrors,threadBatchLayoutErrors, tidyEmoji } from '../server/domain/thread-layout';
+import {autoParagraphs,countEmojis,decorFree,postLayoutErrors,threadLayoutErrors,threadBatchLayoutErrors, tidyEmoji, QUIET_LAYOUT, quietEmojiErrors, dropTrailingHeart, QUIET_EMOJI_MESSAGE } from '../server/domain/thread-layout';
 it('allows one complete paragraph and variable paragraph counts',()=>{
  expect(threadLayoutErrors('ї'.repeat(400))).toEqual([]);
  expect(threadLayoutErrors(Array(6).fill('Коротка думка.').join('\n\n'))).toEqual([]);
@@ -65,5 +65,38 @@ describe('tidyEmoji', () => {
   });
   it('leaves well placed emoji and plain text alone', () => {
     for (const text of ['Згодні? 🙂', 'Текст 🗂️ і далі.', 'Без емодзі, просто текст.', 'Родина 👨‍👩‍👧 поруч.', 'слово 😀, далі текст']) expect(tidyEmoji(text)).toBe(text);
+  });
+});
+
+describe('quiet layout', () => {
+  it('accepts a post without emoji', () => {
+    expect(postLayoutErrors('Перша думка.\n\nДруга думка.', QUIET_LAYOUT)).toEqual([]);
+  });
+  it('does not judge emoji itself', () => {
+    expect(postLayoutErrors('😅 Учень переніс урок.', QUIET_LAYOUT)).toEqual([]);
+  });
+  it('allows paragraphs of up to 280 code points', () => {
+    expect(postLayoutErrors('ї'.repeat(280) + '\n\nКоротко.', QUIET_LAYOUT)).toEqual([]);
+    expect(postLayoutErrors('ї'.repeat(281) + '\n\nКоротко.', QUIET_LAYOUT)).toContain('Разделите длинный абзац: максимум 280 знаков в каждом.');
+  });
+  it('still asks for two paragraphs from 160 code points', () => {
+    expect(postLayoutErrors('ї'.repeat(160), QUIET_LAYOUT)).toContain('Разделите текст от 160 знаков минимум на два абзаца пустой строкой.');
+  });
+  it('quietEmojiErrors accepts no emoji or one closing white heart', () => {
+    for (const text of ['', 'Текст без емодзі.', 'Тиха думка 🤍', 'Тиха думка 🤍\n', 'Тиха думка ' + String.fromCodePoint(0x1F90D, 0xFE0F)]) expect(quietEmojiErrors(text), text).toEqual([]);
+  });
+  it('quietEmojiErrors rejects every other use of emoji', () => {
+    for (const text of ['Тиха 🤍 думка.', 'Думка 😅', 'Думка 🤍 🤍', '🤍 Думка', 'Думка 🙂 і ще 🤍']) expect(quietEmojiErrors(text), text).toEqual([QUIET_EMOJI_MESSAGE]);
+  });
+  it('dropTrailingHeart removes only a closing white heart', () => {
+    expect(dropTrailingHeart('Тиха думка. 🤍')).toBe('Тиха думка.');
+    expect(dropTrailingHeart('Питання?\n\nВідповідь 🤍\n')).toBe('Питання?\n\nВідповідь');
+    for (const text of ['Думка 😅', 'Без емодзі.', 'Серце 🤍 всередині.']) expect(dropTrailingHeart(text)).toBe(text);
+  });
+  it('autoParagraphs keeps a paragraph that fits the wider limit', () => {
+    const long = 'А'.repeat(120) + '. ' + 'Б'.repeat(120) + '.';
+    const text = 'Коротко.\n\n' + long;
+    expect(autoParagraphs(text, 280)).toBe(text);
+    expect(autoParagraphs(text).split('\n\n').length).toBe(3);
   });
 });

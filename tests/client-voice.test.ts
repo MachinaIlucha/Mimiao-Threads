@@ -10,8 +10,9 @@ import { generate } from '../server/providers/deepseek';
 import { requestJson } from '../server/providers/http';
 import { rows } from '../server/db';
 import { ProviderError } from '../server/errors';
-import { clientVoiceErrors, postTextErrors } from '../server/domain/client-voice';
-import { CLIENT_VOICE } from '../shared/client-voice';
+import { clientVoiceErrors, postTextErrors, voiceToneErrors, SLANG_MESSAGE, clientVoiceInstruction } from '../server/domain/client-voice';
+import { QUIET_EMOJI_MESSAGE } from '../server/domain/thread-layout';
+import { CLIENT_VOICE, CLIENT_VOICE_REFERENCES, CLIENT_VOICE_RULES, CLIENT_VOICE_VERSION } from '../shared/client-voice';
 import { CLIENT_COMMUNICATION_SOURCES } from '../shared/client-communication-sources';
 
 beforeEach(() => vi.clearAllMocks());
@@ -164,4 +165,38 @@ it('keeps other kinds on the stored model', async () => {
   expect(bodyOf(1)).toMatchObject({ temperature: 0.2, max_tokens: 6000 });
   expect(vi.mocked(requestJson).mock.calls[1][4]).toBe(120000);
   expect(vi.mocked(requestJson).mock.calls[1][5]).toBe(2);
+});
+
+it.each(['Блін, знову перенесли.', 'Я кайфую від таких уроків.', 'Прикольно вийшло.', 'Оце прикол.'])('rejects slang: %s', text => {
+  expect(voiceToneErrors(text)).toContain(SLANG_MESSAGE);
+});
+
+it('does not mistake ordinary words for slang', () => {
+  for (const text of ['Приклад із уроку: учениця принесла зошит і приклеїла наліпку.', 'Приколоти оголошення до дошки.', 'Блінчики на сніданок.']) expect(voiceToneErrors(text), text).toEqual([]);
+});
+
+it('allows one closing white heart and no other emoji', () => {
+  expect(postTextErrors('Тиха думка 🤍')).toEqual([]);
+  expect(postTextErrors('Думка 😅')).toEqual([QUIET_EMOJI_MESSAGE]);
+});
+
+it('checks the tone of every public field, reply drafts included', () => {
+  expect(clientVoiceErrors('reply', { draft: 'Дякую, прикольно 😅' })).toEqual([`draft: ${SLANG_MESSAGE}`, `draft: ${QUIET_EMOJI_MESSAGE}`]);
+  expect(clientVoiceErrors('thread-reply', { text: 'Тепло й точно 🤍', alternative: 'Друга думка.' })).toEqual([]);
+  expect(clientVoiceErrors('variant', { text: 'Перша думка.', alternative: 'Друга 😅 думка.' })).toEqual([`alternative: ${QUIET_EMOJI_MESSAGE}`]);
+});
+
+it('the voice carries the approved references without the unresolved audience line', () => {
+  expect(CLIENT_VOICE).toContain(CLIENT_VOICE_RULES);
+  expect(CLIENT_VOICE).toContain(CLIENT_VOICE_REFERENCES);
+  expect(CLIENT_VOICE_VERSION).toBe('aesthetic-2026-12-14');
+  expect(CLIENT_VOICE_REFERENCES).toContain('Складність, якої не видно, і легкість, яку відчуваєш одразу.');
+  expect(CLIENT_VOICE_REFERENCES).toContain('Саме з них і складається відчуття по-справжньому якісного продукту 🤍');
+  expect(CLIENT_VOICE).not.toContain('соло-репетиторів');
+  expect(CLIENT_VOICE).not.toContain('для великих шкіл');
+  expect(CLIENT_VOICE).not.toMatch(/[‒–—―]| - /u);
+});
+
+it('tells the reply prompt that the voice wins over the long sources', () => {
+  expect(clientVoiceInstruction('reply')).toContain('действуют правила ниже');
 });

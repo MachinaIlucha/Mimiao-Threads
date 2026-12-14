@@ -12,12 +12,13 @@ import { AppError, ProviderError } from '../server/errors.js';
 import { buildBriefs, OPENINGS_BY_FORMAT, ENDINGS_BY_FORMAT, type Brief } from '../server/domain/briefs';
 import { orderFormats } from '../server/domain/post-formats';
 import { openingOf, endingOf } from '../server/domain/patterns';
-import { HOOK_RULES, shapeOf } from '../server/domain/devices';
+import { HOOK_RULES, shapeOf, QUIET_EMOJI_RULES } from '../server/domain/devices';
+import { QUIET_EMOJI_MESSAGE } from '../server/domain/thread-layout';
 import { pack } from '../server/packs/index';
 import { formatLimitsFor } from '../shared/text-length';
 import { FORMATS, formatMix } from '../shared/formats';
 import {
-  dayPostsFor, invitationAllowed, kyivDayOf, loadWriterData, themeUsage, toCandidate, variantErrors, writeBriefs, writerInput, recentSurface, onlyTooLong, lengthTarget,
+  dayPostsFor, invitationAllowed, kyivDayOf, loadWriterData, themeUsage, toCandidate, variantErrors, writeBriefs, writerInput, recentSurface, onlyTooLong, lengthTarget, tidyVariant,
   type EvidenceRecord, type HistoryPost, type WriterContext, type WrittenPost,
 } from '../server/services/post-writer';
 import { briefSpec, textFor } from './helpers/brief-text';
@@ -298,15 +299,15 @@ describe('writeBriefs', () => {
     expect(Object.keys(inp.brief)).toEqual(['format', 'formatRules', 'shape', 'length', 'audience', 'theme', 'situation', 'angle', 'opening', 'ending', 'neverOpenWith', 'neverEndWith', 'neverStartWith', 'neverStartLastSentenceWith', 'emoji', 'neverUseEmoji', 'invitationAllowed']);
   });
 
-  it('lists how recent posts start, end and decorate', () => {
+  it('lists how recent posts start and end, and bans no emoji in a quiet pack', () => {
     const history = [historyPost({ text: 'Учень прийшов без зошита 🙂\n\nЯк ви це робите?' })];
     const brief = writerInput(defaultBriefs()[0], context({ history })).brief;
     expect(brief.neverStartWith).toContain('учень прийшов');
     expect(brief.neverStartLastSentenceWith).toContain('як ви');
-    expect(brief.neverUseEmoji).toContain('🙂');
+    expect(brief.neverUseEmoji).toEqual([]);
   });
 
-  it('rejects a variant that starts, ends or decorates like a recent post', () => {
+  it('rejects a variant that starts or ends like a recent post or carries another emoji', () => {
     const history = [historyPost({ text: 'Учень прийшов без зошита 🙂\n\nЯк ви це робите?' })];
     const recent = recentSurface(history);
     const text = 'Учень прийшов сьогодні без зошита і без ручки 🙂\n\nЯк ви це робите?';
@@ -314,8 +315,28 @@ describe('writeBriefs', () => {
     const errors = variantErrors(text, brief, defaults, [], true, recent);
     expect(errors).toContain('Начало «учень прийшов» уже было в недавних постах');
     expect(errors).toContain('Последняя фраза снова начинается с «як ви»');
-    expect(errors).toContain('Эмодзи 🙂 уже были в недавних постах');
+    expect(errors).toContain(QUIET_EMOJI_MESSAGE);
     expect(variantErrors(text, { ...brief, hook: 'address' }, defaults, [], true, recent)).not.toContain('Начало «учень прийшов» уже было в недавних постах');
+  });
+
+  it('tells the writer whether the post may close with a heart', () => {
+    const b = defaultBriefs()[0];
+    expect(writerInput({ ...b, emojiPlace: 'end' }, context()).brief.emoji).toBe(QUIET_EMOJI_RULES.end);
+    expect(writerInput({ ...b, emojiPlace: 'none' }, context()).brief.emoji).toBe('No emoji in this post.');
+  });
+
+  it('keeps a closing heart only where the brief allows it', () => {
+    expect(tidyVariant('Тиха думка. 🤍', { emojiPlace: 'end' })).toBe('Тиха думка. 🤍');
+    expect(tidyVariant('Тиха думка. 🤍', { emojiPlace: 'none' })).toBe('Тиха думка.');
+    expect(tidyVariant('Думка 😅', { emojiPlace: 'none' })).toBe('Думка 😅');
+  });
+
+  it('saves a written post with its heart only on a heart brief', async () => {
+    mockGenerate({ writer: (inp, call) => { const d = defaultWriter(inp, call) as any; return { ...d, variants: d.variants.map((v: any) => ({ text: v.text + ' 🤍' })) }; } });
+    const briefs = buildBriefs({ day, formats: orderFormats(formatMix(10), day), usage: [] });
+    const result = await writeBriefs(briefs, context());
+    expect(result.posts.length).toBe(briefs.length);
+    for (const post of result.posts) expect(post.text.endsWith('🤍'), post.text).toBe(post.brief.emojiPlace === 'end');
   });
 
   it('rejects a first sentence with more than two numbers', () => {

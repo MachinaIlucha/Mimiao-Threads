@@ -4,30 +4,31 @@ import { retellsNarrator } from './patterns.js';
 export interface Example { text: string; views: number; theme: string | null; /** Key of the shape in SHAPES_BY_FORMAT the example is built on. */ shape?: string }
 
 /**
- * Example posts per format, written for the hooks and shapes of devices.ts (2026-12-08). None opens with an address to
- * the audience: the old measured examples all did, and the writer copied it. `views` is 0: they are not measured posts.
+ * Example posts per format, written for the hooks and shapes of devices.ts and rewritten on 2026-12-14 in the owner's voice:
+ * calm, exact, complete sentences, no joking emoji; two of them close with a white heart. None opens with an address to
+ * the audience. `views` is 0: they are not measured posts.
  * Product notes have no example on purpose: a product example would cite features the writer must not reuse without confirmed knowledge.
  */
 export const SEED_EXAMPLES: Readonly<Record<Format, readonly Example[]>> = {
   dilemma: [
-    { theme: 'lateness', shape: 'where-is-the-line', views: 0, text: 'Запізнився на п\'ять хвилин. Наступного разу на десять, потім на двадцять ⏰\n\nЗаняття щоразу закінчується вчасно, бо далі інший учень. Де для вас межа, після якої про це вже треба говорити?' },
-    { theme: 'weekend-boundaries', shape: 'either-or', views: 0, text: 'Субота, дев\'ята вечора. Мама учня повідомляє, що він може займатися тільки в неділю зранку 🙃\n\nВідмовити й ризикнути учнем чи раз на тиждень віддати свій вихідний?' },
+    { theme: 'lateness', shape: 'where-is-the-line', views: 0, text: 'Спершу п\'ять хвилин запізнення, наступного разу десять, згодом двадцять.\n\nЗаняття щоразу закінчується вчасно, бо далі чекає інший учень. Де для вас проходить межа, після якої про це вже варто поговорити?' },
+    { theme: 'weekend-boundaries', shape: 'either-or', views: 0, text: 'Суботній вечір, дев\'ята година. Мама учня пише, що відтепер він може займатися лише в неділю зранку.\n\nВідмовити й, можливо, втратити учня чи щотижня віддавати свій єдиний вихідний?' },
   ],
   question: [
-    { theme: 'lesson-materials', shape: 'habit-or-tool', views: 0, text: 'Мені цікаво, як це виглядає в житті, а не в ідеалі 🗂️\n\nДе насправді живуть ваші матеріали до уроків?' },
-    { theme: 'messages-after-hours', shape: 'one-line-answer', views: 0, text: 'О котрій годині ви перестаєте відповідати батькам у месенджері? 🌙' },
+    { theme: 'lesson-materials', shape: 'habit-or-tool', views: 0, text: 'Матеріали до уроків рідко лежать там, де їм належить бути за задумом.\n\nМені справді цікаво: де вони живуть у вас насправді?' },
+    { theme: 'messages-after-hours', shape: 'one-line-answer', views: 0, text: 'О котрій годині ваш робочий день закінчується і для повідомлень від батьків?' },
   ],
   story: [
-    { theme: 'homework-not-done', shape: 'two-lines', views: 0, text: '«Я все зробив, просто зошит лишився вдома».\n\n«Добре. Тоді розкажи своїми словами, що було в третьому завданні» 🙂\n\nПауза після цього тривала довше, ніж він витратив би на саме завдання.' },
-    { theme: 'payment-delay', shape: 'one-message', views: 0, text: '«Зарплату затримали, заплатимо в п\'ятницю».\n\nП\'ятниця була три тижні тому. Заняття йдуть, дитина старається, і нагадувати про гроші вчетверте вже ніяково 💸\n\nА ви б після якого разу зупинили уроки?' },
+    { theme: 'homework-not-done', shape: 'two-lines', views: 0, text: '«Я все зробив, просто зошит залишився вдома».\n\n«Гаразд. Тоді розкажи своїми словами, про що було третє завдання».\n\nПауза після цих слів тривала довше, ніж забрало б саме завдання.' },
+    { theme: 'payment-delay', shape: 'one-message', views: 0, text: '«Зарплату затримали, розрахуємося в п\'ятницю».\n\nТа п\'ятниця минула три тижні тому. Заняття тривають, дитина старається, а нагадувати про гроші вчетверте стає дедалі ніяковіше.\n\nПісля якого нагадування ви зупинили б уроки?' },
   ],
   opinion: [
-    { theme: 'hiring-teachers', shape: 'claim-and-reason', views: 0, text: 'Найкращий викладач для маленької школи не той, хто найсильніше знає предмет. А той, хто сам вчасно відповідає батькам, без нагадувань 📩\n\nЗгодні?' },
-    { theme: 'price-raise', shape: 'would-stop', views: 0, text: 'Вибачатися за підвищення ціни не потрібно 🤝\n\nОдне спокійне повідомлення за місяць до зміни працює краще, ніж три абзаци пояснень і знижка «для своїх».' },
+    { theme: 'hiring-teachers', shape: 'claim-and-reason', views: 0, text: 'Маленькій школі потрібен не той викладач, який найглибше знає предмет, а той, хто сам і вчасно відповідає батькам.\n\nЗнання можна наростити за рік. Уважність до людей або є, або її немає 🤍' },
+    { theme: 'price-raise', shape: 'would-stop', views: 0, text: 'За підвищення ціни не потрібно вибачатися.\n\nОдне спокійне повідомлення за місяць до зміни говорить про повагу більше, ніж три абзаци пояснень і знижка «для своїх».' },
   ],
   useful: [
-    { theme: 'rescheduling', shape: 'ready-message', views: 0, text: 'Коли урок просять перенести втретє за місяць, допомагає одне повідомлення 📝\n\n«Я переношу заняття, якщо знаю про це за добу. Цього разу перенесу, а надалі такий урок вважатиметься проведеним».\n\nКоротко, без докорів і без довгих пояснень.' },
-    { theme: 'teacher-leaves', shape: 'three-steps', views: 0, text: 'Викладач іде зі школи. Перш ніж попрощатися, перевірте три речі 🔑\n\nДоступ до робочої пошти й спільних таблиць.\n\nПапки з матеріалами, якими ділилися особистим посиланням.\n\nЧати з батьками, де він досі адміністратор.' },
+    { theme: 'rescheduling', shape: 'ready-message', views: 0, text: 'Коли заняття просять перенести втретє за місяць, достатньо одного повідомлення.\n\n«Я переношу заняття, якщо знаю про це за добу. Цього разу перенесу, а надалі такий урок вважатиметься проведеним».\n\nВоно коротке, без докорів і без довгих пояснень. Саме тому його чують 🤍' },
+    { theme: 'teacher-leaves', shape: 'three-steps', views: 0, text: 'Перш ніж попрощатися з викладачем, який іде зі школи, варто спокійно перевірити три речі.\n\nДоступ до робочої пошти та спільних таблиць.\n\nПапки з матеріалами, якими ділилися за особистим посиланням.\n\nЧати з батьками, де він досі лишається адміністратором.' },
   ],
   product: [],
 };

@@ -104,11 +104,14 @@ describe('buildBriefs', () => {
     }
   });
 
-  it('mixes length bands and emoji places within a day', () => {
+  it('mixes length bands within a day and lets about a third of the posts close with a heart', () => {
     const briefs = buildBriefs({ day, formats: orderFormats(formatMix(10), day), usage: [] });
     const bands = briefs.map(b => b.band);
     expect(new Set(bands)).toEqual(new Set(['short', 'medium', 'long']));
-    expect(new Set(briefs.map(b => b.emojiPlace))).toEqual(new Set(['inside', 'end']));
+    expect(new Set(briefs.map(b => b.emojiPlace))).toEqual(new Set(['end', 'none']));
+    const hearts = briefs.filter(b => b.emojiPlace === 'end').length;
+    expect(hearts).toBeGreaterThanOrEqual(3);
+    expect(hearts).toBeLessThanOrEqual(4);
     for (const band of new Set(bands)) expect(bands.filter(b => b === band).length).toBeLessThanOrEqual(4);
   });
 

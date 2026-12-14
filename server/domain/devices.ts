@@ -1,5 +1,6 @@
 import type { Format } from '../../shared/formats.js';
 import type { Opening, Ending } from './patterns.js';
+import { QUIET_EMOJI, type PostLayout } from './thread-layout.js';
 
 /** Rhetorical device of a post's first sentence. Code picks one per brief; the writer never chooses it. */
 export type Hook = 'scene' | 'quote' | 'number' | 'contrarian' | 'admission' | 'recognition' | 'contrast' | 'question' | 'observation' | 'address';
@@ -98,8 +99,18 @@ export function bandRange(limits: { min: number; max: number }, band: Band, band
   return { min: Math.round(limits.min + span * at / bands.length), max: Math.round(limits.min + span * (at + 1) / bands.length) };
 }
 
-export type EmojiPlace = 'inside' | 'end';
+export type EmojiPlace = 'inside' | 'end' | 'none';
 export const EMOJI_RULES: Readonly<Record<EmojiPlace, string>> = {
   inside: 'Put the emoji inside the text, right after the phrase it belongs to. The post must not end with an emoji.',
   end: 'Put the emoji at the very end of the post, after the last sentence.',
+  none: 'No emoji in this post.',
 };
+/** Emoji rules of a pack with the quiet layout: a post has no emoji, or one white heart as its very last character. */
+export const QUIET_EMOJI_RULES: Readonly<Record<'end' | 'none', string>> = {
+  end: `The post may end with one ${QUIET_EMOJI} as its very last character, after the last sentence. No other emoji anywhere. Leave it out when the subject is heavy.`,
+  none: 'No emoji in this post.',
+};
+/** The emoji sentence of a brief (sent to the writer as brief.emoji). */
+export function emojiRule(layout: PostLayout, place: EmojiPlace): string {
+  return layout.emoji === 'quiet' ? QUIET_EMOJI_RULES[place === 'end' ? 'end' : 'none'] : EMOJI_RULES[place];
+}

@@ -9,6 +9,7 @@ import { SEED_EXAMPLES } from '../domain/examples.js';
 import { TOPIC_BY_AUDIENCE, PRODUCT_TOPIC, DEFAULT_TOPIC } from '../domain/topics.js';
 import { isProductCta, mentionsProduct } from '../domain/product-cta.js';
 import { commentErrors } from '../domain/engagement.js';
+import { QUIET_LAYOUT } from '../domain/thread-layout.js';
 import { WRITER_INSTRUCTION, REVIEW_INSTRUCTION, LAYOUT_INSTRUCTION, REPLY_INSTRUCTION, THREAD_REPLY_INSTRUCTION, SEED_REPLY_EXAMPLES, COMPOSER_SAMPLE, REPLY_SAMPLE, variantInstruction } from './mimiao-text.js';
 
 /** Audience hints sent to the writer. */
@@ -25,6 +26,7 @@ export function mimiaoUkPack(): ContentPack {
     settingsDefaults: () => ({ ...defaults }),
     voiceVersion: CLIENT_VOICE_VERSION, voice: CLIENT_VOICE,
     voiceInstruction: clientVoiceInstruction, clientVoiceErrors, postTextErrors,
+    layout: QUIET_LAYOUT,
     languageErrors: text => /[ыэъё]/i.test(text) ? ['Проверьте украинский язык'] : [],
     instructions: { writer: () => WRITER_INSTRUCTION, review: () => REVIEW_INSTRUCTION, layout: () => LAYOUT_INSTRUCTION, variant: maxChars => variantInstruction(maxChars), reply: () => REPLY_INSTRUCTION, threadReply: () => THREAD_REPLY_INSTRUCTION },
     seedReplyExamples: SEED_REPLY_EXAMPLES,

@@ -4,13 +4,14 @@ import type { Theme, Audience } from '../domain/themes.js';
 import type { Opening, Ending } from '../domain/patterns.js';
 import type { Example } from '../domain/examples.js';
 import type { PlatformKey } from '../account.js';
+import type { PostLayout } from '../domain/thread-layout.js';
 
 export interface PackInstructions {
   /** Post writer task: JSON with two variants. */
   writer(handle: string, platform: PlatformKey): string;
   /** Independent editor of written variants. */
   review(platform: PlatformKey): string;
-  /** Layout-only rewrite (paragraphs and emoji). */
+  /** Layout-only rewrite (paragraphs; emoji only where the pack's layout wants them). */
   layout(platform: PlatformKey): string;
   /** Rewrite of one post with another opening; maxChars is the platform limit. */
   variant(maxChars: number, platform: PlatformKey): string;
@@ -38,8 +39,10 @@ export interface ContentPack {
   voiceInstruction(kind: string): string;
   /** Style problems of a whole generation result of `kind` (checked inside generate()). */
   clientVoiceErrors(kind: string, result: unknown): string[];
-  /** Style problems of one public text: dashes, literal \n, too many emoji. */
+  /** Style problems of one public text: dashes, literal \n, too many emoji, and for the Mimiao packs slang and the quiet emoji rule. */
   postTextErrors(text: string): string[];
+  /** Emoji and paragraph rules of published posts (thread-layout.ts). */
+  layout: PostLayout;
   /** Wrong-language problems of one public text. */
   languageErrors(text: string): string[];
   instructions: PackInstructions;
