@@ -7,6 +7,7 @@ import { writeDayPlan, editableDayPosts, occupiedDayTimes } from '../server/serv
 import { settings, event } from '../server/services/state.js';
 import { defaults } from '../server/defaults.js';
 import { FORMAT_CATEGORY, formatMix } from '../shared/formats.js';
+import { MIMIAO_UK_FORMAT_SEQUENCE } from '../server/packs/mimiao-uk.js';
 import { textFor, briefSpec } from './helpers/brief-text';
 
 vi.mock('../server/db.js', async () => ({ sql: (await import('drizzle-orm')).sql, rows: vi.fn(), one: vi.fn() }));
@@ -54,16 +55,16 @@ it('keeps automatic weekend preparation off but lets an explicit request produce
   expect(claim.params).toContain(true);
 });
 
-it('prepares ten posts on both Sunday and Monday with the permanent settings', async () => {
-  for (const day of ['2026-11-01', '2026-11-02']) expect(await prepareDay(day)).toMatchObject({ day, count: 10 });
+it('prepares seven posts on both Sunday and Monday with the permanent settings', async () => {
+  for (const day of ['2026-11-01', '2026-11-02']) expect(await prepareDay(day)).toMatchObject({ day, count: 7 });
   expect(writeDayPlan).toHaveBeenCalledTimes(2);
   for (const index of [0, 1]) {
     const posts = candidates(index);
-    expect(posts).toHaveLength(10);
-    expect(posts.map(p => p.format).sort()).toEqual([...formatMix(10)].sort());
+    expect(posts).toHaveLength(7);
+    expect(posts.map(p => p.format).sort()).toEqual([...formatMix(7, MIMIAO_UK_FORMAT_SEQUENCE)].sort());
     for (let i = 1; i < posts.length; i++) expect(posts[i].format).not.toBe(posts[i - 1].format);
     for (const post of posts) expect(post.category).toBe(FORMAT_CATEGORY[post.format as keyof typeof FORMAT_CATEGORY]);
-    expect(new Set(posts.map(p => p.theme)).size).toBe(10);
+    expect(new Set(posts.map(p => p.theme)).size).toBe(7);
     const args = vi.mocked(writeDayPlan).mock.calls[index];
     expect(args[7]).toBe(90);
     expect(args[8]).toBe(1);
@@ -71,13 +72,13 @@ it('prepares ten posts on both Sunday and Monday with the permanent settings', a
 });
 
 it('subtracts posts already scheduled for the day', async () => {
-  existing = 7;
+  existing = 4;
   expect(await prepareDay('2026-11-02')).toMatchObject({ count: 3 });
   expect(candidates(0)).toHaveLength(3);
 });
 
 it('skips a full day automatically and refuses a manual request', async () => {
-  existing = 10;
+  existing = 7;
   expect(await prepareDay('2026-11-02')).toMatchObject({ count: 0, skipped: true });
   expect(generate).not.toHaveBeenCalled();
   expect(writeDayPlan).not.toHaveBeenCalled();
@@ -138,14 +139,13 @@ it('touches the claimed plan after every writer call', async () => {
 
 it('gives the confirmed source to the product brief', async () => {
   vi.mocked(settings).mockResolvedValue({ ...defaults, dailyCount: 4 });
-  evidence = [{ id: sourceId, title: 'Нотатка', text: 'Підтверджений матеріал', url: null, kind: 'founder', hypothesis: 'transition', confirmed: true, permission: false }];
+  evidence = [{ id: sourceId, title: 'Нотатка', text: 'Підтверджений матеріал', url: null, kind: 'public', hypothesis: 'transition', confirmed: true, permission: false }];
   await prepareDay('2026-11-02');
   const posts = candidates(0);
   expect(posts).toHaveLength(4);
-  for (const post of posts) {
-    if (post.format === 'product') expect(post).toMatchObject({ evidenceId: sourceId, hypothesis: 'transition' });
-    else expect(post.evidenceId).toBeNull();
-  }
+  const products = posts.filter(p => p.format === 'product');
+  expect(products[0]).toMatchObject({ evidenceId: sourceId, hypothesis: 'transition' });
+  for (const post of posts.filter(p => p !== products[0])) expect(post.evidenceId).toBeNull();
   expect(posts.some(p => p.format === 'product')).toBe(true);
 });
 

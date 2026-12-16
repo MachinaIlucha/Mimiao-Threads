@@ -32,10 +32,11 @@ export const HOOKS_BY_FORMAT: Readonly<Record<Format, readonly Hook[]>> = {
   story: ['quote', 'scene', 'number', 'contrast'],
   opinion: ['contrarian', 'recognition', 'observation', 'contrast', 'address'],
   useful: ['recognition', 'number', 'contrast', 'scene', 'question'],
-  product: ['scene', 'question', 'contrast', 'recognition', 'observation'],
+  // Owner decision 2026-12-15: every product post opens with a question to the readers.
+  product: ['question'],
 };
 
-/** Skeleton of a post. `endings` are the only endings a brief with this shape may request. Founder shapes are used only for a product brief whose evidence record is of kind founder. */
+/** Skeleton of a post. `endings` are the only endings a brief with this shape may request. Founder shapes are used only for a product brief whose evidence record is of kind founder; since 2026-12-15 buildBriefs gives product briefs no founder records, so they stay unused. */
 export interface Shape { key: string; rule: string; endings: readonly Ending[]; founder?: true }
 
 export const SHAPES_BY_FORMAT: Readonly<Record<Format, readonly Shape[]>> = {
@@ -70,10 +71,10 @@ export const SHAPES_BY_FORMAT: Readonly<Record<Format, readonly Shape[]>> = {
     { key: 'three-steps', endings: ['statement'], rule: 'One opening sentence, then three short steps, each as its own paragraph, without numbers, bullets or markers.' },
   ],
   product: [
-    { key: 'feature-in-scene', endings: ['statement', 'question'], rule: 'A short scene from the reader\'s ordinary day in which one confirmed feature or decision does its job. The product appears once, in the second half.' },
-    { key: 'why-we-built', endings: ['statement', 'question'], rule: 'Why the team built one confirmed feature: the situation that prompted it, told by the founder in the first person.' },
-    { key: 'small-thing', endings: ['statement', 'question'], rule: 'One small confirmed detail of the product that is easy to miss, and what it saves in an ordinary week.' },
-    { key: 'question-then-answer', endings: ['statement'], rule: 'Start from a question a reader really asks, then answer it with one confirmed feature.' },
+    { key: 'ask-how-now', endings: ['statement'], rule: 'After the opening question about how the reader handles one work situation today (a tool, a habit or a workaround), one or two sentences on what Mimiao has for exactly this: one confirmed feature, named once. No scene, no story and no list of features. The offer, discount or site address only when the brief allows an invitation, as the last short sentence.' },
+    { key: 'ask-options', endings: ['statement'], rule: 'After the opening question that names two or three common ways readers do one thing (for example a chat, a spreadsheet or memory), one or two sentences on how it works in Mimiao: one confirmed feature, named once. No scene, no story and no list of features. The offer, discount or site address only when the brief allows an invitation, as the last short sentence.' },
+    { key: 'ask-small-nuisance', endings: ['statement'], rule: 'After the opening question about one small recurring nuisance of the reader\'s week, one or two sentences on the one small confirmed Mimiao detail that removes it, named once. No scene, no story and no list of features. The offer, discount or site address only when the brief allows an invitation, as the last short sentence.' },
+    { key: 'ask-steps', endings: ['statement'], rule: 'After the opening question about how many steps or messages one routine task takes the reader now, one or two sentences on how the same task goes in Mimiao: one confirmed feature, named once, and no invented numbers. No scene, no story and no list of features. The offer, discount or site address only when the brief allows an invitation, as the last short sentence.' },
     { key: 'build-note', founder: true, endings: ['statement', 'question'], rule: 'A founder note from the workbench: what the founder did or decided, taken only from the evidence record, told in the first person in plain words. Add no product detail, field name, screen or reason that the record does not give. No invitation to try.' },
     { key: 'was-wrong', founder: true, endings: ['statement', 'question'], rule: 'A founder note: something the founder believed and changed his mind about, taken only from the evidence record. First person. Add no product detail, field name, screen or reason that the record does not give. No invitation to try.' },
     { key: 'noticed', founder: true, endings: ['question', 'statement'], rule: 'A founder note: something the founder noticed while building the product, taken only from the evidence record, and what he makes of it. First person. Add no product detail, field name, screen or reason that the record does not give. No invitation to try.' },

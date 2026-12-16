@@ -1,5 +1,6 @@
 import { DateTime } from 'luxon';
-import { FORMATS, isFormat, type Format } from '../../shared/formats.js';
+import { FORMATS, isFormat, formatMix, type Format } from '../../shared/formats.js';
+import { POSTS_PER_DAY } from '../../shared/cadence.js';
 import { OPENINGS, ENDINGS, type Opening, type Ending } from './patterns.js';
 import { pack } from '../packs/index.js';
 import { type Theme, type ThemeAngle, type Audience } from './themes.js';
@@ -33,6 +34,8 @@ export interface Brief {
   avoidEndings: Ending[];
   /** Confirmed evidence record for product briefs, otherwise null. */
   evidenceId: string | null;
+  /** True only for the product brief of a Kyiv day that may carry the offer: the last product brief of the batch, when no post already on the day carries one (owner decision 2026-12-15). */
+  invitation: boolean;
 }
 /** One earlier post: its theme, its angle (null for posts recognised by legacyThemeOf) and when it went out. `at` is ISO or SQL timestamp text. */
 export interface ThemeUse { theme: string; angle: string | null; at: string }
@@ -94,6 +97,10 @@ function pick<T extends string>(options: readonly T[], banned: readonly T[], rot
 export function buildBriefs(input: BriefInput): Brief[] {
   const dayPosts = input.dayPosts ?? [], evidenceIds = input.evidenceIds ?? [], founderIds = new Set(input.founderEvidenceIds ?? []);
   const p = pack();
+  // Owner decision 2026-12-15: product posts open with a question and name a feature, so founder records are not given to them.
+  const productEvidence = evidenceIds.filter(id => !founderIds.has(id));
+  const offerOnDay = dayPosts.some(post => p.isProductCta(post.text, post.format ?? ''));
+  const offerIndex = offerOnDay ? -1 : input.formats.lastIndexOf('product');
   const { themes, angles } = lastUse(input.usage);
   const dayTotal = Math.max(input.formats.length + dayPosts.length, 1);
   const openCount = new Map<Opening, number>(), endCount = new Map<Ending, number>(), ordinal = new Map<Format, number>();
@@ -116,8 +123,8 @@ export function buildBriefs(input: BriefInput): Brief[] {
   // Shapes follow the rotation alone, so they are known up front. An ending that a shape forces (it allows only one) is counted
   // before the other posts choose, so the free posts do not pile onto the same ending.
   const planned = input.formats.map(format => {
-    const evidenceId = format === 'product' ? (evidenceIds[productIndex++] ?? null) : null;
-    const perDay = Math.max(1, p.formatSequence.filter(f => f === format).length);
+    const evidenceId = format === 'product' ? (productEvidence[productIndex++] ?? null) : null;
+    const perDay = Math.max(1, formatMix(POSTS_PER_DAY, p.formatSequence).filter(f => f === format).length);
     const rotation = offset + dayNumber * perDay + (ordinal.get(format) ?? 0);
     ordinal.set(format, (ordinal.get(format) ?? 0) + 1);
     const shapes = shapesFor(format, !!evidenceId && founderIds.has(evidenceId));
@@ -165,7 +172,7 @@ export function buildBriefs(input: BriefInput): Brief[] {
       hook, shape: shape.key, band: bands[turn % bands.length], emojiPlace: p.layout.emoji === 'quiet' ? (turn % 3 === 0 ? 'end' : 'none') : (turn % 2 === 0 ? 'inside' : 'end'),
       opening, ending,
       avoidOpenings: OPENINGS.filter(o => avoid.has(o)), avoidEndings: bannedEndings.filter(e => e !== ending),
-      evidenceId,
+      evidenceId, invitation: index === offerIndex && !shape.founder,
     });
   });
   return briefs;

@@ -19,8 +19,9 @@ exports[`pack golden > buildBriefs 1`] = `
     "format": "product",
     "hook": "question",
     "index": 0,
+    "invitation": true,
     "opening": "question",
-    "shape": "why-we-built",
+    "shape": "ask-steps",
     "theme": "payment-methods",
   },
   {
@@ -37,10 +38,11 @@ exports[`pack golden > buildBriefs 1`] = `
     "ending": "question",
     "evidenceId": null,
     "format": "dilemma",
-    "hook": "quote",
+    "hook": "number",
     "index": 1,
-    "opening": "quote",
-    "shape": "in-their-place",
+    "invitation": false,
+    "opening": "number",
+    "shape": "where-is-the-line",
     "theme": "young-kids",
   },
   {
@@ -57,10 +59,11 @@ exports[`pack golden > buildBriefs 1`] = `
     "ending": "question",
     "evidenceId": null,
     "format": "question",
-    "hook": "scene",
+    "hook": "recognition",
     "index": 2,
+    "invitation": false,
     "opening": "statement",
-    "shape": "one-line-answer",
+    "shape": "looking-back",
     "theme": "finding-students",
   },
   {
@@ -79,10 +82,11 @@ exports[`pack golden > buildBriefs 1`] = `
     "ending": "statement",
     "evidenceId": null,
     "format": "story",
-    "hook": "number",
+    "hook": "quote",
     "index": 3,
-    "opening": "number",
-    "shape": "before-after",
+    "invitation": false,
+    "opening": "quote",
+    "shape": "two-lines",
     "theme": "teen-motivation",
   },
   {
@@ -103,8 +107,9 @@ exports[`pack golden > buildBriefs 1`] = `
     "format": "opinion",
     "hook": "observation",
     "index": 4,
+    "invitation": false,
     "opening": "statement",
-    "shape": "unpopular",
+    "shape": "would-stop",
     "theme": "many-directions",
   },
   {
@@ -113,7 +118,6 @@ exports[`pack golden > buildBriefs 1`] = `
     "avoidEndings": [],
     "avoidOpenings": [
       "retold",
-      "address",
       "question",
     ],
     "band": "short",
@@ -121,10 +125,11 @@ exports[`pack golden > buildBriefs 1`] = `
     "ending": "question",
     "evidenceId": null,
     "format": "dilemma",
-    "hook": "recognition",
+    "hook": "address",
     "index": 5,
-    "opening": "statement",
-    "shape": "what-changes-it",
+    "invitation": false,
+    "opening": "address",
+    "shape": "in-their-place",
     "theme": "trial-lesson",
   },
   {
@@ -133,6 +138,7 @@ exports[`pack golden > buildBriefs 1`] = `
     "avoidEndings": [],
     "avoidOpenings": [
       "retold",
+      "address",
       "question",
     ],
     "band": "medium",
@@ -140,10 +146,11 @@ exports[`pack golden > buildBriefs 1`] = `
     "ending": "question",
     "evidenceId": null,
     "format": "question",
-    "hook": "address",
+    "hook": "scene",
     "index": 6,
-    "opening": "address",
-    "shape": "last-time",
+    "invitation": false,
+    "opening": "statement",
+    "shape": "one-line-answer",
     "theme": "admin-role",
   },
   {
@@ -164,8 +171,9 @@ exports[`pack golden > buildBriefs 1`] = `
     "format": "story",
     "hook": "contrast",
     "index": 7,
+    "invitation": false,
     "opening": "statement",
-    "shape": "one-message",
+    "shape": "before-after",
     "theme": "tutor-to-school",
   },
   {
@@ -186,8 +194,9 @@ exports[`pack golden > buildBriefs 1`] = `
     "format": "opinion",
     "hook": "contrarian",
     "index": 8,
+    "invitation": false,
     "opening": "statement",
-    "shape": "overrated",
+    "shape": "unpopular",
     "theme": "september-start",
   },
   {
@@ -208,6 +217,7 @@ exports[`pack golden > buildBriefs 1`] = `
     "format": "useful",
     "hook": "number",
     "index": 9,
+    "invitation": false,
     "opening": "number",
     "shape": "own-rule",
     "theme": "weekly-planning",
@@ -799,13 +809,12 @@ exports[`pack golden > topicFor > {"theme":null} 1`] = `"Власники Шкі
 
 exports[`pack golden > variantErrors > Короткий текст 1`] = `
 [
-  "Длина 14 знаков вне диапазона от 120 до 450 для формата product",
+  "Длина 14 знаков вне диапазона от 100 до 320 для формата product",
 ]
 `;
 
 exports[`pack golden > variantErrors > Репетитори, учень просить перенести заняття на неділю ввечері 😅 Ви ставите його у виняток чи тримаєте свій графік? 1`] = `
 [
-  "Длина 114 знаков вне диапазона от 120 до 450 для формата product",
   "Эмодзи: либо без них, либо одно 🤍 самым последним символом.",
   "Начало «address» запрещено для этого поста",
 ]
@@ -819,11 +828,11 @@ exports[`pack golden > writerInput > brief 0 1`] = `
     "emoji": "No emoji in this post.",
     "ending": "Короткий вывод или наблюдение без вопроса",
     "format": "product",
-    "formatRules": "Продукт: заметка основателя о Mimiao. Одна подтверждённая возможность или решение из knowledge или evidence. Каркас задаёт бриф. Не каталог функций, не ссылка на документацию, не придуманные цифры и отзывы. Не больше одного прямого приглашения попробовать.",
+    "formatRules": "Продукт: вопрос к читателям о том, как они сейчас решают одну рабочую ситуацию, затем одно или два предложения о том, что для неё есть в Mimiao: одна подтверждённая возможность из knowledge или evidence, названная один раз. Каркас задаёт бриф. Не сцена, не история, не каталог функций, не ссылка на документацию, не придуманные цифры и отзывы. Предложение попробовать, скидка и адрес сайта только когда бриф это разрешает, одним коротким последним предложением.",
     "invitationAllowed": true,
     "length": {
-      "max": 340,
-      "min": 230,
+      "max": 247,
+      "min": 173,
     },
     "neverEndWith": [
       "Открытый вопрос об опыте или практике читателя, не вида «… чи …?»",
@@ -836,7 +845,7 @@ exports[`pack golden > writerInput > brief 0 1`] = `
     "neverStartWith": [],
     "neverUseEmoji": [],
     "opening": "Open with one short pointed question that has a specific answer from experience. Not a yes or no survey and no address to the audience.",
-    "shape": "Why the team built one confirmed feature: the situation that prompted it, told by the founder in the first person.",
+    "shape": "After the opening question about how many steps or messages one routine task takes the reader now, one or two sentences on how the same task goes in Mimiao: one confirmed feature, named once, and no invented numbers. No scene, no story and no list of features. The offer, discount or site address only when the brief allows an invitation, as the last short sentence.",
     "situation": "Як батьки платять і як школа це бачить.",
     "theme": "Способы оплаты",
   },
@@ -878,16 +887,16 @@ exports[`pack golden > writerInput > brief 1 1`] = `
     "neverStartLastSentenceWith": [],
     "neverStartWith": [],
     "neverUseEmoji": [],
-    "opening": "Open with one line of direct speech in quotation marks: the exact words someone says or writes. The next sentence shows who says it and when.",
-    "shape": "Show a person at the moment of decision and what pulls them each way. Ask what the reader would do in that place. An open question, not a choice between two options.",
+    "opening": "Open with one concrete number that carries the point: a sum, a count, a time or a date. It is the only number in the first sentence.",
+    "shape": "One situation that grows a little each time: once, then again, then a third time. Ask where the reader draws the line. An open question, not a choice between two options.",
     "situation": "Заняття з дітьми чотирьох, п'яти чи шести років.",
     "theme": "Занятия с маленькими детьми",
   },
   "evidence": null,
   "examples": [
-    "Спершу п'ять хвилин запізнення, наступного разу десять, згодом двадцять.
+    "Суботній вечір, дев'ята година. Мама учня пише, що відтепер він може займатися лише в неділю зранку.
 
-Заняття щоразу закінчується вчасно, бо далі чекає інший учень. Де для вас проходить межа, після якої про це вже варто поговорити?",
+Відмовити й, можливо, втратити учня чи щотижня віддавати свій єдиний вихідний?",
   ],
   "forbidden": [
     "Найкраща CRM",
@@ -925,16 +934,14 @@ exports[`pack golden > writerInput > brief 2 1`] = `
     "neverStartLastSentenceWith": [],
     "neverStartWith": [],
     "neverUseEmoji": [],
-    "opening": "Open in the middle of the action: something is already happening in the first words. No setup, no address to the audience and no question.",
-    "shape": "Ask a question the reader can answer in a few words: a number, the name of a tool or a single rule. Nothing comes after the question.",
+    "opening": "Open with a moment the reader recognises from their own week, told from the inside in a few words, so that the reader thinks: that is me. No address to the audience and no question.",
+    "shape": "Ask what the reader would tell themselves at the very start about the one narrow thing named in the situation. Word it the way people talk, not like a survey item.",
     "situation": "Звідки репетитор бере нових учнів.",
     "theme": "Как репетитору искать учеников",
   },
   "evidence": null,
   "examples": [
-    "Матеріали до уроків рідко лежать там, де їм належить бути за задумом.
-
-Мені справді цікаво: де вони живуть у вас насправді?",
+    "О котрій годині ваш робочий день закінчується і для повідомлень від батьків?",
   ],
   "forbidden": [
     "Найкраща CRM",
@@ -974,18 +981,18 @@ exports[`pack golden > writerInput > brief 3 1`] = `
     "neverStartLastSentenceWith": [],
     "neverStartWith": [],
     "neverUseEmoji": [],
-    "opening": "Open with one concrete number that carries the point: a sum, a count, a time or a date. It is the only number in the first sentence.",
-    "shape": "The same person or habit at two moments in time. Show the difference through one detail and do not explain it. Stop on that detail, never on a conclusion.",
+    "opening": "Open with one line of direct speech in quotation marks: the exact words someone says or writes. The next sentence shows who says it and when.",
+    "shape": "A dialogue of two short lines of direct speech in quotation marks with at most one sentence of setting. The second line carries the point. When the ending is a statement, stop on the last beat of the scene: an action, a line of speech or an image, never a conclusion.",
     "situation": "Підліток займається без бажання.",
     "theme": "Подросток не хочет заниматься",
   },
   "evidence": null,
   "examples": [
-    "«Я все зробив, просто зошит залишився вдома».
+    "«Зарплату затримали, розрахуємося в п'ятницю».
 
-«Гаразд. Тоді розкажи своїми словами, про що було третє завдання».
+Та п'ятниця минула три тижні тому. Заняття тривають, дитина старається, а нагадувати про гроші вчетверте стає дедалі ніяковіше.
 
-Пауза після цих слів тривала довше, ніж забрало б саме завдання.",
+Після якого нагадування ви зупинили б уроки?",
   ],
   "forbidden": [
     "Найкраща CRM",
@@ -1026,15 +1033,15 @@ exports[`pack golden > writerInput > brief 4 1`] = `
     "neverStartWith": [],
     "neverUseEmoji": [],
     "opening": "Open with a small specific detail that people usually overlook, stated as a plain observation.",
-    "shape": "An observation many readers would rather not hear, said kindly and plainly, with one example.",
+    "shape": "Name one common practice that is better dropped, and what to do in its place.",
     "situation": "Школа, де вчать кількох предметів.",
     "theme": "Школа с несколькими направлениями",
   },
   "evidence": null,
   "examples": [
-    "За підвищення ціни не потрібно вибачатися.
+    "Маленькій школі потрібен не той викладач, який найглибше знає предмет, а той, хто сам і вчасно відповідає батькам.
 
-Одне спокійне повідомлення за місяць до зміни говорить про повагу більше, ніж три абзаци пояснень і знижка «для своїх».",
+Знання можна наростити за рік. Уважність до людей або є, або її немає 🤍",
   ],
   "forbidden": [
     "Найкраща CRM",
@@ -1066,14 +1073,13 @@ exports[`pack golden > writerInput > brief 5 1`] = `
     "neverEndWith": [],
     "neverOpenWith": [
       "Пересказ от того, кто рассказал: «Репетиторка розповіла:», «Пише власниця школи:»",
-      "Обращение к аудитории с запятой: «Репетитори,», «Викладачі,», «Власники шкіл,»",
       "С короткого прямого вопроса без обращения",
     ],
     "neverStartLastSentenceWith": [],
     "neverStartWith": [],
     "neverUseEmoji": [],
-    "opening": "Open with a moment the reader recognises from their own week, told from the inside in a few words, so that the reader thinks: that is me. No address to the audience and no question.",
-    "shape": "Give the situation and the answer most people reach for first. Ask what would make the reader decide the other way.",
+    "opening": "Обращение к аудитории с запятой: «Репетитори,», «Викладачі,», «Власники шкіл,»",
+    "shape": "Show a person at the moment of decision and what pulls them each way. Ask what the reader would do in that place. An open question, not a choice between two options.",
     "situation": "Пробне заняття і те, що відбувається після нього.",
     "theme": "Пробное занятие",
   },
@@ -1113,19 +1119,22 @@ exports[`pack golden > writerInput > brief 6 1`] = `
     "neverEndWith": [],
     "neverOpenWith": [
       "Пересказ от того, кто рассказал: «Репетиторка розповіла:», «Пише власниця школи:»",
+      "Обращение к аудитории с запятой: «Репетитори,», «Викладачі,», «Власники шкіл,»",
       "С короткого прямого вопроса без обращения",
     ],
     "neverStartLastSentenceWith": [],
     "neverStartWith": [],
     "neverUseEmoji": [],
-    "opening": "Обращение к аудитории с запятой: «Репетитори,», «Викладачі,», «Власники шкіл,»",
-    "shape": "Ask about the last time the situation happened to the reader and what they did. Concrete and about the past, not a general view.",
+    "opening": "Open in the middle of the action: something is already happening in the first words. No setup, no address to the audience and no question.",
+    "shape": "Ask a question the reader can answer in a few words: a number, the name of a tool or a single rule. Nothing comes after the question.",
     "situation": "Хто і як веде адміністративну роботу в школі.",
     "theme": "Администратор школы",
   },
   "evidence": null,
   "examples": [
-    "О котрій годині ваш робочий день закінчується і для повідомлень від батьків?",
+    "Матеріали до уроків рідко лежать там, де їм належить бути за задумом.
+
+Мені справді цікаво: де вони живуть у вас насправді?",
   ],
   "forbidden": [
     "Найкраща CRM",
@@ -1166,7 +1175,7 @@ exports[`pack golden > writerInput > brief 7 1`] = `
     "neverStartWith": [],
     "neverUseEmoji": [],
     "opening": "Open with a short contrast in one sentence: before and after, or what was expected and what happened.",
-    "shape": "Built around one message someone sends: quote it, then show what the person who received it does next. When the ending is a statement, stop on the last beat of the scene: an action, a line of speech or an image, never a conclusion.",
+    "shape": "The same person or habit at two moments in time. Show the difference through one detail and do not explain it. Stop on that detail, never on a conclusion.",
     "situation": "Репетитор думає про власну школу.",
     "theme": "От репетитора к школе",
   },
@@ -1217,7 +1226,7 @@ exports[`pack golden > writerInput > brief 8 1`] = `
     "neverStartWith": [],
     "neverUseEmoji": [],
     "opening": "Open with a short claim that goes against what many readers believe, stated plainly and without hedging. The rest of the post backs it with one concrete reason.",
-    "shape": "Name one thing that gets more attention than it deserves and one quiet thing that matters more.",
+    "shape": "An observation many readers would rather not hear, said kindly and plainly, with one example.",
     "situation": "Вересень і старт навчального року.",
     "theme": "Начало учебного года",
   },

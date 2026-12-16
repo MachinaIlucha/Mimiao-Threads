@@ -18,9 +18,9 @@ it('rolls a late Friday forward and preserves 18:00 across daylight saving',()=>
 });
 
 
-it('fills ten slots on Saturday before using Sunday, with ninety-minute spacing',()=>{
+it('fills seven slots on Saturday before using Sunday, with two-hour spacing',()=>{
  const now=new Date('2026-10-31T06:00:00Z'),occupied:string[]=[];
- for(let i=0;i<11;i++)occupied.push(nextDraftTime(occupied,7,now));
- expect(occupied.slice(0,10)).toEqual(['07:00','08:30','10:00','11:30','13:00','14:30','16:00','17:30','19:00','20:30'].map(t=>`2026-10-31T${t}:00.000Z`));
- expect(occupied[10]).toBe('2026-11-01T07:00:00.000Z');
+ for(let i=0;i<8;i++)occupied.push(nextDraftTime(occupied,7,now));
+ expect(occupied.slice(0,7)).toEqual(['08:00','10:00','12:00','14:00','16:00','18:00','19:30'].map(t=>`2026-10-31T${t}:00.000Z`));
+ expect(occupied[7]).toBe('2026-11-01T08:00:00.000Z');
 });

@@ -18,7 +18,7 @@ import { pack } from '../server/packs/index';
 import { formatLimitsFor } from '../shared/text-length';
 import { FORMATS, formatMix } from '../shared/formats';
 import {
-  dayPostsFor, invitationAllowed, kyivDayOf, loadWriterData, themeUsage, toCandidate, variantErrors, writeBriefs, writerInput, recentSurface, onlyTooLong, lengthTarget, tidyVariant,
+  dayPostsFor, kyivDayOf, loadWriterData, themeUsage, toCandidate, variantErrors, writeBriefs, writerInput, recentSurface, onlyTooLong, lengthTarget, tidyVariant,
   type EvidenceRecord, type HistoryPost, type WriterContext, type WrittenPost,
 } from '../server/services/post-writer';
 import { briefSpec, textFor } from './helpers/brief-text';
@@ -74,7 +74,7 @@ beforeEach(() => {
 describe('post writer helpers', () => {
   it('checks that the text helper satisfies every brief pattern', () => {
     for (const format of FORMATS) for (const opening of OPENINGS_BY_FORMAT[format]) for (const ending of ENDINGS_BY_FORMAT[format]) {
-      const brief: Brief = { index: 0, format, theme: 'x', angle: 'y', audience: 'both', hook: 'scene', shape: 'x', band: 'medium', emojiPlace: 'inside', opening, ending, avoidOpenings: [], avoidEndings: [], evidenceId: null };
+      const brief: Brief = { index: 0, format, theme: 'x', angle: 'y', audience: 'both', hook: 'scene', shape: 'x', band: 'medium', emojiPlace: 'inside', opening, ending, avoidOpenings: [], avoidEndings: [], evidenceId: null, invitation: false };
       for (let n = 0; n < 10; n++) for (const variant of ['A', 'B'] as const) {
         const text = textFor({ format, hook: brief.hook, opening, ending }, n, variant);
         expect(variantErrors(text, brief, defaults, []), `${format}/${opening}/${ending}/${n}/${variant}`).toEqual([]);
@@ -379,8 +379,16 @@ describe('writeBriefs', () => {
     }
   });
 
+  it('sends the brief invitation flag to the writer', () => {
+    const [brief] = buildBriefs({ day, formats: ['product'], usage: [] });
+    expect(shapeOf('product', brief.shape)?.founder).toBeFalsy();
+    expect(writerInput({ ...brief, invitation: true }, context()).brief.invitationAllowed).toBe(true);
+    expect(writerInput({ ...brief, invitation: false }, context()).brief.invitationAllowed).toBe(false);
+  });
+
   it('a founder note carries no situation and no invitation', () => {
-    const [brief] = buildBriefs({ day, formats: ['product'], usage: [], evidenceIds: ['e1'], founderEvidenceIds: ['e1'] });
+    const [plain] = buildBriefs({ day, formats: ['product'], usage: [], evidenceIds: ['e1'] });
+    const brief: Brief = { ...plain, shape: 'build-note', ending: 'statement' };
     const record: EvidenceRecord = { id: 'e1', title: 'Нотатка', text: 'Підтверджений матеріал', url: 'https://example.com/a', kind: 'founder', hypothesis: 'accounting', confirmed: true, permission: false };
     const inp = writerInput(brief, context({ evidence: [record] }));
     expect(shapeOf('product', brief.shape)?.founder).toBe(true);
@@ -512,16 +520,10 @@ describe('post writer data helpers', () => {
     expect(second).toContain('FROM growth_sources');
   });
 
-  it('limits direct invitations to two a week', () => {
-    const now = Date.parse('2026-11-20T12:00:00Z');
-    const post = (text: string, at: string): HistoryPost => ({ id: at, text, theme: null, angle: null, format: 'product', status: 'published', at });
-    const invite = 'Спробуйте Mimiao 14 днів, посилання в профілі.';
-    expect(invitationAllowed([post(invite, '2026-11-19T10:00:00Z')], now)).toBe(true);
-    expect(invitationAllowed([post(invite, '2026-11-19T10:00:00Z'), post(invite, '2026-11-15T10:00:00Z')], now)).toBe(false);
-    expect(invitationAllowed([post(invite, '2026-11-19T10:00:00Z'), post(invite, '2026-11-10T10:00:00Z')], now)).toBe(true);
+  it('allows the offer only in the brief that carries it', () => {
     const [product] = buildBriefs({ day: '2026-11-20', formats: ['product'], usage: [] });
     const text = textFor({ format: 'product', hook: product.hook, opening: product.opening, ending: product.ending }, 0, 'A').replace(/\n\n/, ' Спробуйте Mimiao 14 днів.\n\n');
     expect(variantErrors(text, product, defaults, [], true).join(' ')).not.toContain('лимит');
-    expect(variantErrors(text, product, defaults, [], false).join(' ')).toContain('лимит прямых приглашений');
+    expect(variantErrors(text, product, defaults, [], false).join(' ')).toContain('только в одном посте о продукте в день');
   });
 });

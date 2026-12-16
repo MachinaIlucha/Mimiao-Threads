@@ -30,41 +30,41 @@ beforeEach(async()=>{
 });
 afterAll(async()=>{await pool.end();});
 describe('daily quota',()=>{
- it("promotes today's generated drafts and fills the rest to ten",async()=>{
+ it("promotes today's generated drafts and fills the rest to seven",async()=>{
   await insertPost({text:'Наявний допис номер 1',status:'published',at:'2026-11-10T07:00:00Z',published:true});
   await insertPost({text:'Наявний допис номер 2',status:'published',at:'2026-11-10T09:00:00Z',published:true});
   const drafts=[];
   for(const [i,at] of ['2026-11-10T11:00:00Z','2026-11-10T13:00:00Z','2026-11-10T15:00:00Z'].entries())drafts.push(await insertPost({text:`Наявний допис номер ${i+3}`,status:'draft',at,generated:true,planDay:DAY,slot:i}));
   const manual=await insertPost({text:'Наявний допис номер 6',status:'draft',at:'2026-11-10T17:00:00Z'});
   const cancelled=await insertPost({text:'Наявний допис номер 7',status:'cancelled',at:'2026-11-10T19:00:00Z',generated:true});
-  expect(await ensureDailyQuota(NOW)).toEqual({day:DAY,target:10,before:2,recycled:3,generated:5,after:10});
+  expect(await ensureDailyQuota(NOW)).toEqual({day:DAY,target:7,before:2,recycled:3,generated:2,after:7});
   for(const [i,d] of drafts.entries()){
    const row=(await one(sql`SELECT status,scheduled_at,revision FROM posts WHERE id=${d.id}::uuid`))!;
    expect(row.status).toBe('scheduled');
-   expect(new Date(row.scheduled_at).toISOString()).toBe(['2026-11-10T11:30:00.000Z','2026-11-10T13:00:00.000Z','2026-11-10T14:30:00.000Z'][i]);
+   expect(new Date(row.scheduled_at).toISOString()).toBe(['2026-11-10T12:00:00.000Z','2026-11-10T14:00:00.000Z','2026-11-10T16:00:00.000Z'][i]);
    expect(row.revision).toBe(d.revision+1);
    expect(await rows(sql`SELECT id FROM revisions WHERE post_id=${d.id}::uuid`)).toHaveLength(1);
   }
   const fresh=await rows(sql`SELECT * FROM posts WHERE generated AND format IS NOT NULL ORDER BY slot`);
-  expect(fresh).toHaveLength(5);
+  expect(fresh).toHaveLength(2);
   expect(fresh.every(p=>p.status==='scheduled'&&p.evidence_id===null&&p.plan_day===DAY)).toBe(true);
-  expect(fresh.map(p=>p.sources)).toEqual([[],[],[],[],[]]);
+  expect(fresh.map(p=>p.sources)).toEqual([[],[]]);
   expect(fresh.every(p=>!!p.alternative&&p.theme!==null&&p.angle!==null)).toBe(true);
-  expect(kyiv(fresh.map(p=>p.scheduled_at))).toEqual(['12:10','18:30','20:30','21:30','23:30']);
-  expect(fresh.map(p=>p.slot)).toEqual([3,4,5,6,7]);
+  expect(kyiv(fresh.map(p=>p.scheduled_at))).toEqual(['20:00','21:30']);
+  expect(fresh.map(p=>p.slot)).toEqual([3,4]);
   expect((await one(sql`SELECT status FROM posts WHERE id=${manual.id}::uuid`))!.status).toBe('draft');
   expect((await one(sql`SELECT status FROM posts WHERE id=${cancelled.id}::uuid`))!.status).toBe('cancelled');
-  expect(await one(sql`SELECT status,count FROM daily_plans WHERE day=${DAY}::date`)).toMatchObject({status:'ready',count:10});
-  expect(callsOf('post-writer')).toHaveLength(5);
+  expect(await one(sql`SELECT status,count FROM daily_plans WHERE day=${DAY}::date`)).toMatchObject({status:'ready',count:7});
+  expect(callsOf('post-writer')).toHaveLength(2);
   expect(callsOf('post-review')).toHaveLength(1);
-  expect(vi.mocked(generate)).toHaveBeenCalledTimes(6);
+  expect(vi.mocked(generate)).toHaveBeenCalledTimes(3);
   const ops=await rows(sql`SELECT status FROM operations WHERE kind='quota'`);
   expect(ops).toHaveLength(1);expect(ops[0].status).toBe('success');
  });
- it('does nothing when ten posts are already published or scheduled',async()=>{
+ it('does nothing when seven posts are already published or scheduled',async()=>{
   for(const [i,at] of ['06:00','07:00','08:00','09:00'].entries())await insertPost({text:`Наявний допис номер ${i+1}`,status:'published',at:`2026-11-10T${at}:00Z`,published:true});
-  for(const [i,at] of ['12:00','13:00','14:00','16:00','18:00','20:00'].entries())await insertPost({text:`Наявний допис номер ${i+5}`,status:'scheduled',at:`2026-11-10T${at}:00Z`});
-  expect(await ensureDailyQuota(NOW)).toMatchObject({before:10,recycled:0,generated:0,after:10});
+  for(const [i,at] of ['12:00','13:00','14:00'].entries())await insertPost({text:`Наявний допис номер ${i+5}`,status:'scheduled',at:`2026-11-10T${at}:00Z`});
+  expect(await ensureDailyQuota(NOW)).toMatchObject({before:7,recycled:0,generated:0,after:7});
   expect(generate).not.toHaveBeenCalled();
   expect(await rows(sql`SELECT id FROM operations WHERE kind='quota'`)).toHaveLength(0);
  });
@@ -75,44 +75,44 @@ describe('daily quota',()=>{
   const c=await insertPost({text:'Найкраща CRM для вашої школи',status:'blocked',at:'2026-11-10T09:00:00Z',generated:true});
   const attempt=(post:Record<string,any>)=>rows(sql`INSERT INTO publish_attempts(post_id,revision,phase,transport) VALUES(${post.id}::uuid,${post.revision},'failed','api')`);
   await attempt(a);await attempt(b);await attempt(b);
-  expect(await ensureDailyQuota(NOW)).toMatchObject({before:0,recycled:2,generated:8,after:10});
+  expect(await ensureDailyQuota(NOW)).toMatchObject({before:0,recycled:2,generated:5,after:7});
   const status=async(id:string)=>(await one(sql`SELECT status,scheduled_at FROM posts WHERE id=${id}::uuid`))!;
   const m=await status(missed.id),ar=await status(a.id);
-  expect(m.status).toBe('scheduled');expect(kyiv([m.scheduled_at])).toEqual(['13:30']);
-  expect(ar.status).toBe('scheduled');expect(kyiv([ar.scheduled_at])).toEqual(['15:00']);
+  expect(m.status).toBe('scheduled');expect(kyiv([m.scheduled_at])).toEqual(['14:00']);
+  expect(ar.status).toBe('scheduled');expect(kyiv([ar.scheduled_at])).toEqual(['16:00']);
   expect((await status(b.id)).status).toBe('blocked');
   expect((await status(c.id)).status).toBe('blocked');
   const scheduled=(await rows(sql`SELECT scheduled_at FROM posts WHERE status='scheduled' AND (scheduled_at AT TIME ZONE 'Europe/Kyiv')::date=${DAY}::date ORDER BY scheduled_at`)).map(r=>Date.parse(r.scheduled_at));
-  expect(scheduled).toHaveLength(10);
+  expect(scheduled).toHaveLength(7);
   for(let i=0;i<scheduled.length;i++){
    expect(scheduled[i]).toBeGreaterThanOrEqual(Date.parse('2026-11-10T10:10:00Z'));
    if(i)expect(scheduled[i]-scheduled[i-1]).toBeGreaterThanOrEqual(10*60_000);
   }
  });
  it('retries a brief whose first draft is rejected',async()=>{
-  for(const [i,h] of [11,12,13,14,15,16,17,18].entries())await insertPost({text:`Наявний допис номер ${i+1}`,status:'scheduled',at:`2026-11-10T${h}:00:00Z`});
+  for(const [i,h] of [11,12,13,14,15].entries())await insertPost({text:`Наявний допис номер ${i+1}`,status:'scheduled',at:`2026-11-10T${h}:00:00Z`});
   let failed=false;
   vi.mocked(generate).mockImplementation(async(kind,_instruction,input:any)=>{
    if(kind==='post-review')return editor(input) as any;
    if(!failed){failed=true;throw new AppError(502,'Стиль','GENERATION_STYLE_INVALID');}
    return writer(input) as any;
   });
-  expect(await ensureDailyQuota(NOW)).toMatchObject({before:8,generated:2,after:10});
+  expect(await ensureDailyQuota(NOW)).toMatchObject({before:5,generated:2,after:7});
   expect(callsOf('post-writer')).toHaveLength(3);
   expect(callsOf('post-review')).toHaveLength(2);
  });
  it('reports a shortfall without throwing when the provider keeps failing',async()=>{
   vi.mocked(generate).mockReset();
   vi.mocked(generate).mockRejectedValue(new ProviderError(500,'deepseek.generate'));
-  expect(await ensureDailyQuota(NOW)).toEqual({day:DAY,target:10,before:0,recycled:0,generated:0,after:0});
+  expect(await ensureDailyQuota(NOW)).toEqual({day:DAY,target:7,before:0,recycled:0,generated:0,after:0});
   expect(generate).toHaveBeenCalledTimes(3);
   const ops=await rows(sql`SELECT status,message FROM operations WHERE kind='quota'`);
-  expect(ops).toHaveLength(1);expect(ops[0].status).toBe('warning');expect(ops[0].message).toContain('0 из 10');
+  expect(ops).toHaveLength(1);expect(ops[0].status).toBe('warning');expect(ops[0].message).toContain('0 из 7');
  });
  it('counts unknown and publishing posts as delivered and leaves them untouched',async()=>{
   const u=await insertPost({text:'Наявний допис номер 1',status:'unknown',at:'2026-11-10T07:00:00Z'});
   const p=await insertPost({text:'Наявний допис номер 2',status:'publishing',at:'2026-11-10T09:00:00Z'});
-  expect(await ensureDailyQuota(NOW)).toMatchObject({before:2,generated:8,after:10});
+  expect(await ensureDailyQuota(NOW)).toMatchObject({before:2,generated:5,after:7});
   for(const post of [u,p]){
    const row=(await one(sql`SELECT status,revision FROM posts WHERE id=${post.id}::uuid`))!;
    expect(row.status).toBe(post.status);expect(row.revision).toBe(post.revision);
@@ -125,10 +125,10 @@ describe('daily quota',()=>{
   expect(await rows(sql`SELECT id FROM posts`)).toHaveLength(0);
  });
  it('gives the product slot a confirmed source',async()=>{
-  const source=(await one(sql`INSERT INTO growth_sources(title,text,kind,hypothesis,confirmed) VALUES('Нотатка','Підтверджений матеріал про облік','founder','accounting',true) RETURNING id`))!;
-  const formats=['dilemma','dilemma','dilemma','question','question','story','story','opinion','useful'];
-  for(const [i,h] of [11,12,13,14,15,16,17,18,19].entries())await insertPost({text:`Наявний допис номер ${i+1}`,status:'scheduled',at:`2026-11-10T${h}:00:00Z`,format:formats[i]});
-  expect(await ensureDailyQuota(NOW)).toMatchObject({generated:1,after:10});
+  const source=(await one(sql`INSERT INTO growth_sources(title,text,kind,hypothesis,confirmed) VALUES('Нотатка','Підтверджений матеріал про облік','public','accounting',true) RETURNING id`))!;
+  const formats=['product','product','question','dilemma','story','opinion'];
+  for(const [i,h] of [11,12,13,14,15,16].entries())await insertPost({text:`Наявний допис номер ${i+1}`,status:'scheduled',at:`2026-11-10T${h}:00:00Z`,format:formats[i]});
+  expect(await ensureDailyQuota(NOW)).toMatchObject({generated:1,after:7});
   const fresh=(await one(sql`SELECT evidence_id,hypothesis,sources FROM posts WHERE generated AND format='product'`))!;
   expect(fresh.evidence_id).toBe(source.id);expect(fresh.hypothesis).toBe('accounting');expect(fresh.sources).toEqual([]);
   const writers=callsOf('post-writer');
@@ -149,6 +149,11 @@ describe('daily quota',()=>{
   await rows(sql`UPDATE settings SET value=value||'{"dailyCount":8}'::jsonb WHERE id=1`);
   await pool.query(await readFile(new URL('../server/migrations/011_ten_posts_daily.sql',import.meta.url),'utf8'));
   expect((await one(sql`SELECT value FROM settings WHERE id=1`))!.value).toMatchObject({dailyCount:10,weeklyCount:7,adaptive:false});
+ });
+ it('migration 023 sets seven posts a day',async()=>{
+  await rows(sql`UPDATE settings SET value=value||'{"dailyCount":10}'::jsonb WHERE id=1`);
+  await pool.query(await readFile(new URL('../server/migrations/023_seven_posts.sql',import.meta.url),'utf8'));
+  expect((await one(sql`SELECT value FROM settings WHERE id=1`))!.value.dailyCount).toBe(7);
  });
  it('migration 012 backfills formats of reach-format posts only',async()=>{
   const life=(await one(sql`INSERT INTO posts(text,category,status,generated,created_at) VALUES('Наявний допис номер 1','life','published',true,'2026-11-12T10:00:00Z') RETURNING id`))!;

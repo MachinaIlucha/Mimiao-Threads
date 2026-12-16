@@ -4,10 +4,10 @@ import { quotaSlots, dueDecision } from '../server/domain/schedule';
 const kyiv=(values:string[])=>values.map(v=>DateTime.fromISO(v).setZone('Europe/Kyiv').toFormat('HH:mm'));
 describe('quota slots',()=>{
  it('uses the regular grid for a full day',()=>{
-  expect(kyiv(quotaSlots('2026-11-10',10,[],new Date('2026-11-10T06:05:00Z')))).toEqual(['09:00','10:30','12:00','13:30','15:00','16:30','18:00','19:30','21:00','22:30']);
+  expect(kyiv(quotaSlots('2026-11-10',7,[],new Date('2026-11-10T06:05:00Z')))).toEqual(['10:00','12:00','14:00','16:00','18:00','20:00','21:30']);
  });
  it('spreads the rest of the afternoon around published posts',()=>{
-  expect(kyiv(quotaSlots('2026-11-10',6,['2026-11-10T07:00:00.000Z','2026-11-10T09:00:00.000Z'],new Date('2026-11-10T12:05:00Z')))).toEqual(['15:00','16:30','18:00','19:30','21:00','22:30']);
+  expect(kyiv(quotaSlots('2026-11-10',4,['2026-11-10T07:00:00.000Z','2026-11-10T09:00:00.000Z'],new Date('2026-11-10T12:05:00Z')))).toEqual(['16:00','18:00','20:00','21:30']);
  });
  it('compresses to ten minutes late in the evening',()=>{
   expect(kyiv(quotaSlots('2026-11-10',5,[],new Date('2026-11-10T21:05:00Z')))).toEqual(['23:10','23:20','23:30','23:40','23:50']);

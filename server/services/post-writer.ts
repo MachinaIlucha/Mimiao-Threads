@@ -39,8 +39,6 @@ export interface WriteResult { posts: WrittenPost[]; failures: string[]; /** Eve
 
 export const WRITER_CONCURRENCY = 3;
 export const PROVIDER_FAILURE_LIMIT = 3;
-/** Owner rule in the stored voice: at most two direct commercial invitations a week. */
-export const WEEKLY_INVITATION_LIMIT = 2;
 const SAME_THEME_LIMIT = 6, RECENT_OPENINGS = 30, REVIEW_RECENT = 40, CHECK_HISTORY = 200;
 /** How far back a new post may not repeat a start, an ending start or an emoji. */
 const RECENT_FIRST_WORDS = 30, RECENT_ENDING_STARTS = 10, RECENT_EMOJI = 10;
@@ -118,12 +116,6 @@ function sameThemeTexts(history: readonly HistoryPost[], theme: string): string[
   return history.filter(post => (post.theme ?? pack().legacyThemeOf(post.text)) === theme).slice(0, SAME_THEME_LIMIT).map(post => post.text);
 }
 
-/** False once the last seven days already hold the weekly number of direct invitations. */
-export function invitationAllowed(history: readonly HistoryPost[], now = Date.now()): boolean {
-  const since = now - 7 * 86_400_000;
-  return history.filter(post => Date.parse(post.at) >= since && pack().isProductCta(post.text, post.format ?? '')).length < WEEKLY_INVITATION_LIMIT;
-}
-
 export interface RecentSurface { firstWords: string[]; endingStarts: string[]; emoji: string[] }
 /** How the newest posts look on the surface: how they start, how their last sentence starts and which emoji they use. `history` is newest first. */
 export function recentSurface(history: readonly { text: string }[]): RecentSurface {
@@ -150,7 +142,7 @@ export function variantErrors(text: string, brief: Brief, settings: Settings, hi
   if (brief.format !== 'product' && p.isProductCta(text, FORMAT_CATEGORY[brief.format])) errors.push('Призыв к действию допустим только в посте о продукте');
   const founder = !!shapeOf(brief.format, brief.shape)?.founder;
   if (brief.format === 'product' && founder && p.isProductCta(text, 'product')) errors.push('Заметка основателя пишется без призыва попробовать');
-  else if (brief.format === 'product' && !invitation && p.isProductCta(text, 'product')) errors.push('Недельный лимит прямых приглашений исчерпан: заметка без призыва');
+  else if (brief.format === 'product' && !invitation && p.isProductCta(text, 'product')) errors.push('Предложение со скидкой и ссылкой разрешено только в одном посте о продукте в день');
   const start = firstWords(text), endStart = endingStart(text);
   // The address hook is capped at one post a day and has few vocatives to choose from, so its first words are not compared.
   if (brief.hook !== 'address' && start && recent.firstWords.includes(start)) errors.push(`Начало «${start}» уже было в недавних постах`);
@@ -197,7 +189,7 @@ export function writerInput(brief: Brief, ctx: WriterContext) {
       neverStartWith: surface.firstWords, neverStartLastSentenceWith: surface.endingStarts,
       emoji: emojiRule(p.layout, brief.emojiPlace),
       neverUseEmoji: p.layout.emoji === 'quiet' ? [] : surface.emoji,
-      invitationAllowed: brief.format === 'product' && !founder && invitationAllowed(ctx.history),
+      invitationAllowed: brief.format === 'product' && !founder && brief.invitation,
     },
     knowledge: ctx.settings.knowledge, voice: ctx.settings.voice, forbidden: ctx.settings.forbidden, preferences: ctx.settings.preferred,
     evidence: usable(record) ? { title: record.title, text: record.text, url: record.url, kind: record.kind } : null,
@@ -224,7 +216,6 @@ export async function writeBriefs(briefs: readonly Brief[], ctx: WriterContext):
   const failures: string[] = [];
   const usage = themeUsage(ctx.history);
   const historyTexts = ctx.history.slice(0, CHECK_HISTORY).map(post => post.text);
-  const invitation = invitationAllowed(ctx.history);
   const surface = recentSurface(ctx.history);
   const rejections: string[] = [];
   let providerFailures = 0, stopped = false;
@@ -238,7 +229,7 @@ export async function writeBriefs(briefs: readonly Brief[], ctx: WriterContext):
       const fixed: Variant[] = [];
       for (const v of out.variants) {
         if (!variants.some(original => original.id === v.id) || fixed.some(done => done.id === v.id)) continue;
-        const text = tidyVariant(v.text, brief), errors = variantErrors(text, brief, ctx.settings, historyTexts, invitation, surface);
+        const text = tidyVariant(v.text, brief), errors = variantErrors(text, brief, ctx.settings, historyTexts, brief.invitation, surface);
         if (errors.length) rejections.push(`${label(brief)} ${v.id} после сокращения: ${errors.join('; ')}`); else fixed.push({ id: v.id, text });
       }
       return fixed;
@@ -258,7 +249,7 @@ export async function writeBriefs(briefs: readonly Brief[], ctx: WriterContext):
       const platformKey = currentAccount().platform, max = formatLimitsFor(platformKey, pack().formatLimits)[brief.format].max;
       out.variants.forEach((variant, i) => {
         const text = tidyVariant(variant.text, brief), id: 'A' | 'B' = i === 0 ? 'A' : 'B';
-        const errors = variantErrors(text, brief, ctx.settings, historyTexts, invitation, surface);
+        const errors = variantErrors(text, brief, ctx.settings, historyTexts, brief.invitation, surface);
         if (!errors.length) { valid.push({ id, text }); return; }
         problems.push(`${id}: ${errors.join('; ')}`); rejections.push(`${label(brief)} ${id}: ${errors.join('; ')}`);
         if (onlyTooLong(postLength(platformKey, text), max, errors)) tooLong.push({ id, text });

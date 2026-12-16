@@ -47,27 +47,27 @@ it('upgrades the stored cadence to ten through migration 011',async()=>{
  expect((await one(sql`SELECT value FROM settings WHERE id=1`))!.value).toMatchObject({dailyCount:10,weeklyCount:7,adaptive:false,knowledge:'Keep owner facts'});
 });
 
-it('persists ten through settings saves and rejects the obsolete one-post mode',async()=>{
+it('persists seven through settings saves and rejects the obsolete one-post mode',async()=>{
  const login=await app.inject({method:'POST',url:'/api/auth/login',headers:{origin:config.publicUrl},payload:{password:'integration-password'}});
  expect(login.statusCode).toBe(200);
  const headers={cookie:login.headers['set-cookie']!.toString().split(';')[0],origin:config.publicUrl,'x-csrf-token':login.json().csrf};
  expect((await app.inject({method:'PUT',url:'/api/settings',headers,payload:{...defaults,dailyCount:1,weeklyCount:5}})).statusCode).toBe(400);
  const saved=await app.inject({method:'PUT',url:'/api/settings',headers,payload:{...defaults,voice:'Updated owner voice'}});
- expect(saved.statusCode).toBe(200);expect(saved.json()).toMatchObject({dailyCount:10,weeklyCount:7,adaptive:false,voice:'Updated owner voice'});
+ expect(saved.statusCode).toBe(200);expect(saved.json()).toMatchObject({dailyCount:7,weeklyCount:7,adaptive:false,voice:'Updated owner voice'});
 });
 
-it('saves exactly ten weekend drafts and does not regenerate a completed day',async()=>{
- await expect(prepareDay(sunday)).resolves.toMatchObject({count:10});
+it('saves exactly seven weekend drafts and does not regenerate a completed day',async()=>{
+ await expect(prepareDay(sunday)).resolves.toMatchObject({count:7});
  const posts=await rows(sql`SELECT * FROM posts WHERE plan_day=${sunday}::date ORDER BY scheduled_at`);
- expect(posts).toHaveLength(10);expect(posts.every(p=>p.status==='draft')).toBe(true);
- expect(posts.map(p=>DateTime.fromJSDate(new Date(p.scheduled_at)).setZone('Europe/Kyiv').toFormat('HH:mm'))).toEqual(['09:00','10:30','12:00','13:30','15:00','16:30','18:00','19:30','21:00','22:30']);
+ expect(posts).toHaveLength(7);expect(posts.every(p=>p.status==='draft')).toBe(true);
+ expect(posts.map(p=>DateTime.fromJSDate(new Date(p.scheduled_at)).setZone('Europe/Kyiv').toFormat('HH:mm'))).toEqual(['10:00','12:00','14:00','16:00','18:00','20:00','21:30']);
  expect(posts.every(p=>!!p.format&&!!p.theme&&!!p.alternative&&p.category===FORMAT_CATEGORY[p.format as keyof typeof FORMAT_CATEGORY])).toBe(true);
- expect(await one(sql`SELECT status,count FROM daily_plans WHERE day=${sunday}::date`)).toEqual({status:'ready',count:10});
+ expect(await one(sql`SELECT status,count FROM daily_plans WHERE day=${sunday}::date`)).toEqual({status:'ready',count:7});
  await expect(prepareDay(sunday)).resolves.toMatchObject({existing:true});
- expect(generate).toHaveBeenCalledTimes(11);
- expect(vi.mocked(generate).mock.calls.filter(c=>c[0]==='post-writer')).toHaveLength(10);
+ expect(generate).toHaveBeenCalledTimes(8);
+ expect(vi.mocked(generate).mock.calls.filter(c=>c[0]==='post-writer')).toHaveLength(7);
  expect(vi.mocked(generate).mock.calls.filter(c=>c[0]==='post-review')).toHaveLength(1);
- expect(await rows(sql`SELECT id FROM posts WHERE plan_day=${sunday}::date`)).toHaveLength(10);
+ expect(await rows(sql`SELECT id FROM posts WHERE plan_day=${sunday}::date`)).toHaveLength(7);
 });
 
 it('replaces today with the drafts that fit at hourly spacing while preserving tomorrow and the old revision',async()=>{
@@ -75,11 +75,11 @@ it('replaces today with the drafts that fit at hourly spacing while preserving t
  await rows(sql`INSERT INTO daily_plans(day,status,count,slots) VALUES('2026-10-31','ready',1,'[]'),('2026-11-01','ready',8,'[]')`);
  const old=(await one(sql`INSERT INTO posts(text,status,plan_day,slot,scheduled_at) VALUES('Old draft','draft','2026-10-31',0,'2026-10-31T18:00:00+02:00') RETURNING *`))!;
  const tomorrow=(await one(sql`INSERT INTO posts(text,status,plan_day,slot,scheduled_at) VALUES('Tomorrow draft','draft','2026-11-01',0,'2026-11-01T09:00:00+02:00') RETURNING *`))!;
- await expect(prepareDay('2026-10-31',{manual:true,regenerate:true,minIntervalMinutes:60})).resolves.toMatchObject({count:8});
+ await expect(prepareDay('2026-10-31',{manual:true,regenerate:true,minIntervalMinutes:60})).resolves.toMatchObject({count:7});
  const posts=await rows(sql`SELECT * FROM posts WHERE plan_day='2026-10-31' ORDER BY scheduled_at`);
- expect(posts).toHaveLength(8);expect(posts.every(p=>p.status==='draft')).toBe(true);
- expect(posts.map(p=>DateTime.fromJSDate(new Date(p.scheduled_at)).setZone('Europe/Kyiv').toFormat('HH:mm'))).toEqual(['16:05','17:05','18:05','19:05','20:05','21:05','22:05','23:05']);
- expect(await one(sql`SELECT status,count,min_interval_minutes FROM daily_plans WHERE day='2026-10-31'`)).toEqual({status:'ready',count:8,min_interval_minutes:60});
+ expect(posts).toHaveLength(7);expect(posts.every(p=>p.status==='draft')).toBe(true);
+ expect(posts.map(p=>DateTime.fromJSDate(new Date(p.scheduled_at)).setZone('Europe/Kyiv').toFormat('HH:mm'))).toEqual(['16:05','17:05','18:05','20:05','21:05','22:05','23:05']);
+ expect(await one(sql`SELECT status,count,min_interval_minutes FROM daily_plans WHERE day='2026-10-31'`)).toEqual({status:'ready',count:7,min_interval_minutes:60});
  expect(await one(sql`SELECT status,count,min_interval_minutes FROM daily_plans WHERE day='2026-11-01'`)).toEqual({status:'ready',count:8,min_interval_minutes:90});
  expect(await one(sql`SELECT * FROM posts WHERE id=${tomorrow.id}::uuid`)).toEqual(tomorrow);
  expect(await one(sql`SELECT status,plan_day FROM posts WHERE id=${old.id}::uuid`)).toEqual({status:'cancelled',plan_day:null});

@@ -4,6 +4,8 @@ import { buildBriefs, withNextAngle, type Brief, type ThemeUse } from '../server
 import { orderFormats } from '../server/domain/post-formats';
 import { THEMES, themeByKey } from '../server/domain/themes';
 import { formatMix } from '../shared/formats';
+import { POSTS_PER_DAY } from '../shared/cadence';
+import { MIMIAO_UK_FORMAT_SEQUENCE } from '../server/packs/mimiao-uk';
 import { HOOKS_BY_FORMAT, HOOK_SURFACE, shapeOf } from '../server/domain/devices';
 
 const day = '2026-11-20';
@@ -71,7 +73,7 @@ describe('buildBriefs', () => {
         expect(b.avoidOpenings).toContain('retold');
         if (b.hook !== 'address') expect(b.avoidOpenings).toContain('address');
         if (b.hook !== 'question') expect(b.avoidOpenings).toContain('question');
-        if (j > 0) expect(b.hook).not.toBe(briefs[j - 1].hook);
+        if (j > 0 && b.format !== 'product') expect(b.hook).not.toBe(briefs[j - 1].hook);
         expect(b.avoidOpenings).not.toContain(b.opening);
         expect(b.avoidEndings).not.toContain(b.ending);
         usage.push({ theme: b.theme, angle: b.angle, at: `${date}T12:00:00Z` });
@@ -88,7 +90,7 @@ describe('buildBriefs', () => {
     const perDay: Map<string, Set<string>>[] = [];
     for (let i = 0; i < 30; i++) {
       const date = DateTime.fromISO('2026-11-20').plus({ days: i }).toISODate()!;
-      const briefs = buildBriefs({ day: date, formats: orderFormats(formatMix(10), date), usage });
+      const briefs = buildBriefs({ day: date, formats: orderFormats(formatMix(POSTS_PER_DAY, MIMIAO_UK_FORMAT_SEQUENCE), date), usage });
       const used = new Map<string, Set<string>>();
       for (const b of briefs) {
         used.set(b.format, (used.get(b.format) ?? new Set<string>()).add(b.shape));
@@ -115,10 +117,31 @@ describe('buildBriefs', () => {
     for (const band of new Set(bands)) expect(bands.filter(b => b === band).length).toBeLessThanOrEqual(4);
   });
 
-  it('gives a founder shape only to a product brief with founder evidence', () => {
-    const briefs = buildBriefs({ day, formats: ['product', 'product'], usage: [], evidenceIds: ['e1', 'e2'], founderEvidenceIds: ['e2'] });
-    expect(shapeOf('product', briefs[0].shape)?.founder).toBeFalsy();
-    expect(shapeOf('product', briefs[1].shape)?.founder).toBe(true);
+  it('never gives founder evidence to a product brief', () => {
+    const briefs = buildBriefs({ day, formats: ['product', 'product'], usage: [], evidenceIds: ['e1', 'e2', 'e3'], founderEvidenceIds: ['e2'] });
+    expect(briefs.map(b => b.evidenceId)).toEqual(['e1', 'e3']);
+    for (const b of briefs) expect(shapeOf('product', b.shape)?.founder).toBeFalsy();
+  });
+
+  it('lets only the last product brief of the day carry the offer', () => {
+    const briefs = buildBriefs({ day, formats: ['product', 'dilemma', 'product', 'question', 'product'], usage: [] });
+    expect(briefs.map(b => b.invitation)).toEqual([false, false, false, false, true]);
+  });
+
+  it('gives no offer when a post already on the day carries one', () => {
+    const dayPosts = [{ text: 'Спробуйте Mimiao 14 днів безкоштовно. mimiao.online', format: 'product' }];
+    const briefs = buildBriefs({ day, formats: ['product', 'dilemma', 'product', 'question', 'product'], usage: [], dayPosts });
+    expect(briefs.every(b => !b.invitation)).toBe(true);
+  });
+
+  it('opens every product brief with a question and ends it with a statement', () => {
+    const briefs = buildBriefs({ day, formats: formatMix(7, MIMIAO_UK_FORMAT_SEQUENCE), usage: [] });
+    const products = briefs.filter(b => b.format === 'product');
+    expect(products).toHaveLength(3);
+    for (const b of products) {
+      expect(b.hook).toBe('question');
+      expect(b.ending).toBe('statement');
+    }
   });
 
   it('continues the rotation after posts already on the day', () => {

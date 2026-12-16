@@ -23,3 +23,9 @@ it.each(['Mimiao допомагає.','У Міміао є розклад.','Ва
 it.each(['Перевірте облік після заняття.','Скрипка і ноти.','Ацерола.'])('ignores ordinary text: %s',text=>{
   expect(mentionsProduct(text)).toBe(false);
 });
+
+it('counts the site address and the trial offer as an invitation', () => {
+  expect(isProductCta('Новим школам до −20% на першу оплату. mimiao.online', 'product')).toBe(true);
+  expect(isProductCta('Деталі на mimiao.online', 'dilemma')).toBe(true);
+  expect(isProductCta('Перші 14 днів учень звикає до розкладу.', 'story')).toBe(false);
+});

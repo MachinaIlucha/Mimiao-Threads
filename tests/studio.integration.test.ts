@@ -78,7 +78,7 @@ describe('authenticated API and editor',()=>{
  it('lets the owner schedule a generated post that has no evidence record',async()=>{const p=(await one(sql`INSERT INTO posts(text,status,generated,scheduled_at) VALUES(${texts[2]},'draft',true,'2099-10-20T09:00:00+03:00') RETURNING *`))!;const saved=await savePost({text:texts[2],status:'scheduled',scheduled_at:'2099-10-20T09:00:00+03:00',revision:p.revision},p.id);expect(saved.status).toBe('scheduled');});
 });
 describe('evidence-led generation',()=>{
- async function source(permission=true,kind='founder'){return (await one(sql`INSERT INTO growth_sources(title,text,kind,hypothesis,confirmed,permission) VALUES('Перший запуск','Допомагаю почати з однієї групи',${kind},'transition',true,${permission}) RETURNING *`))!;}
+ async function source(permission=true,kind='public'){return (await one(sql`INSERT INTO growth_sources(title,text,kind,hypothesis,confirmed,permission) VALUES('Перший запуск','Допомагаю почати з однієї групи',${kind},'transition',true,${permission}) RETURNING *`))!;}
  let call=0,blockAll=false,onReview:(()=>Promise<void>)|null=null;
  const writer=(input:any)=>{const k=call++;const spec=briefSpec(input);return {variants:[{text:textFor(spec,k,'A')},{text:textFor(spec,k,'B')}],topic:`Тема ${k}`,reason:'Причина'};};
  const editor=(input:any)=>({items:input.items.map((item:any)=>({index:item.index,pick:'A',blocking:blockAll?[{variant:'A',issue:'Повтор'},{variant:'B',issue:'Повтор'}]:[],weak:false,note:'ok'}))});

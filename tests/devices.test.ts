@@ -26,10 +26,20 @@ describe('devices', () => {
 
   it('hooks never produce a retold opening and cover every format', () => {
     for (const format of FORMATS) {
-      expect(HOOKS_BY_FORMAT[format].length, format).toBeGreaterThanOrEqual(4);
+      if (format === 'product') expect(HOOKS_BY_FORMAT.product).toEqual(['question']);
+      else expect(HOOKS_BY_FORMAT[format].length, format).toBeGreaterThanOrEqual(4);
       for (const hook of HOOKS_BY_FORMAT[format]) expect(HOOKS).toContain(hook);
     }
     for (const surface of Object.values(HOOK_SURFACE)) expect(surface).not.toBe('retold');
+  });
+
+  it('opens product shapes after a question and ends them with a statement', () => {
+    const ordinary = SHAPES_BY_FORMAT.product.filter(s => !s.founder);
+    expect(ordinary.length).toBeGreaterThanOrEqual(4);
+    for (const shape of ordinary) {
+      expect(shape.endings, shape.key).toEqual(['statement']);
+      expect(shape.rule.startsWith('After the opening question'), shape.key).toBe(true);
+    }
   });
 
   it('rules contain no dashes', () => {
